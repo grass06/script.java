@@ -1,7 +1,7 @@
 import { type ReactElement, useState } from "react";
 import type { Topic } from "../content.ts";
 import { Link } from "../router.tsx";
-import { DOWNLOAD, GITHUB, groups, topicAt, topics } from "../site.ts";
+import { DOWNLOAD, GITHUB, HANGAR, groups, topicAt, topics } from "../site.ts";
 import { Button } from "../ui/button.tsx";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs.tsx";
 import { Blocks } from "./blocks.tsx";
@@ -64,6 +64,7 @@ export function HomePage(): ReactElement {
 			<p className="my-6 flex flex-wrap gap-3">
 				<Button className="group/start" render={<Link to="/start/install" />} size="large" variant="default">Get started<Icon className="transition-transform group-hover/start:translate-x-1" name="right" /></Button>
 				<Button render={<a href={DOWNLOAD} />} size="large">Download<Icon name="download" /></Button>
+				<Button render={<a href={HANGAR} />} size="large">Hangar</Button>
 			</p>
 			<Shown />
 			<h2 className="mt-12 mb-3 text-lg text-white">Everything</h2>

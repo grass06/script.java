@@ -1,7 +1,7 @@
 import { type ReactElement, useState } from "react";
 import type { Topic } from "../content.ts";
 import { Link } from "../router.tsx";
-import { DOWNLOAD, GITHUB } from "../site.ts";
+import { DOWNLOAD, GITHUB, HANGAR } from "../site.ts";
 import { Button } from "../ui/button.tsx";
 import { Drawer, DrawerPopup, DrawerTrigger } from "../ui/drawer.tsx";
 import { Tip } from "../ui/tooltip.tsx";
@@ -14,6 +14,7 @@ export function Header({ topic, onSearch }: { topic: Topic | undefined; onSearch
 			<Menu onSearch={onSearch} topic={topic} />
 			<Link className="mr-auto whitespace-nowrap text-muted transition-colors hover:text-white max-lg:ml-1.5" to="/"><span className="text-accent">script.java</span><span className="max-[420px]:hidden"> docs</span></Link>
 			<Button aria-label="Search" className="lg:hidden" data-script onClick={onSearch} size="icon"><Icon name="search" /></Button>
+			<Tip render={<Button className="max-sm:hidden" render={<a href={HANGAR} />} />} text="Its page on Paper's site for plugins">Hangar</Tip>
 			<Tip render={<Button className="max-sm:hidden" render={<a href={GITHUB} />} />} text="The code of script.java">GitHub</Tip>
 			<Tip render={<Button className="max-[344px]:hidden" render={<a href={DOWNLOAD} />} variant="default" />} text="The newest version">Download</Tip>
 		</header>

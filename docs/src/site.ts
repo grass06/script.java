@@ -9,6 +9,7 @@ export const search = createSearch(groups);
 
 export const GITHUB = "https://github.com/grass06/script.java";
 export const DOWNLOAD = `${GITHUB}/releases/latest`;
+export const HANGAR = "https://hangar.papermc.io/grass06/ScriptJava";
 
 const paths = new Map(topics.map(topic => [topic.path, topic]));
 

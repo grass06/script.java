@@ -52,8 +52,8 @@ you know from Skript look in Java.
 You need a [Paper](https://papermc.io) server, version 26.2 or newer. It has to run on a JDK, version 25 or newer. On a
 Java without a compiler (a JRE), script.java says so in the console and turns itself off.
 
-1. Download the jar from the [latest release](https://github.com/grass06/script.java/releases/latest) and put it in the
-   `plugins` folder.
+1. Download the jar from [Hangar](https://hangar.papermc.io/grass06/ScriptJava) or
+   [GitHub](https://github.com/grass06/script.java/releases/latest) and put it in the `plugins` folder.
 2. Restart the server.
 3. Use `/script enable Welcome` to try the example. It's in `plugins/script.java/scripts/-Welcome.java`.
 
