@@ -18,11 +18,14 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
+import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -30,6 +33,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
@@ -514,7 +518,15 @@ class ServerE2ETest {
 							bossBar(player, "Won", 0.25, BossBar.Color.RED);
 						});
 						playerCommand("e2etab", (player, args) -> tabList(player, "<gold>Above", "Below %player_name%"));
+						playerCommand("e2etoast", (player, args) -> {
+							toast(player, Material.DIAMOND, "<aqua>You're rich");
+							toast(player, item(Material.NETHER_STAR, "<red>Star", "<gray>It shines"), "Won", AdvancementDisplay.Frame.CHALLENGE);
+						});
 						playerCommand("e2ebook", (player, args) -> book(player, "<red>One", "Two"));
+						playerCommand("e2emelody", (player, args) -> {
+							melody(player, "f#3 - f#4+f#5", ticks(1));
+							melody(player.getLocation(), "c5", ticks(1), Sound.BLOCK_NOTE_BLOCK_BELL);
+						});
 						playerCommand("e2esounds", (player, args) -> {
 							sound(player, Sound.BLOCK_ANVIL_LAND, 0.5, 2);
 							sound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP);
@@ -535,11 +547,20 @@ class ServerE2ETest {
 		assertEquals(List.of("boss bar Raid 0.5 WHITE", "boss bar 0.25", "boss bar RED", "boss bar Won"), steveShown());
 		server.run("robot Steve use e2etab");
 		assertEquals(List.of("tab list Above|Below %player_name%"), steveShown());
+		server.run("robot Steve use e2etoast");
+		assertEquals(List.of("toast You're rich minecraft:diamond task", "no advancement", "toast Won minecraft:nether_star challenge", "no advancement"), steveShown());
 		server.run("robot Steve use e2ebook");
 		assertEquals(List.of("book [One, Two]"), steveShown());
 		assertEquals(List.of("luck -1 0 false", "speed 600 1 false"), loggedBy("Screen", server.run("robot Steve use e2esounds")).stream().sorted().toList());
 		assertEquals(List.of("Steve sounds minecraft:block.anvil.land 0.5 2.0 with me", "Steve sounds minecraft:entity.player.levelup 1.0 1.0"),
 				loggedBy("Robot", server.run("robot Steve sounds")));
+		server.run("robot Steve use e2emelody");
+		server.send("robot Steve wait");
+		server.waitFor("Steve waited");
+		server.send("robot Steve wait");
+		server.waitFor("Steve waited");
+		assertEquals(List.of("harp 1.0 0.5 with me", "bell 1.0 1.4142135", "harp 1.0 1.0 with me", "harp 1.0 2.0 with me"),
+				loggedBy("Robot", server.run("robot Steve sounds")).stream().map(line -> line.replace("Steve sounds minecraft:block.note_block.", "")).toList());
 		server.run("effect clear Steve");
 		server.run("script disable Screen");
 		assertEquals(List.of("tab list |", "no boss bar"), steveShown());
@@ -983,9 +1004,47 @@ class ServerE2ETest {
 		server.run("robot Steve edit escape");
 		assertEquals(List.of("no form"), steveShown());
 
+		// Each setting also has a place of its own.
+		load("Options", """
+				public class Options extends Script {
+					private enum Look { PLAIN, GOLDEN }
+					private record Kit(String name, int price) {}
+
+					private final int goal = setting("goal", 10, "How many points you need");
+					private final boolean open = setting("open", true);
+					private final Look look = setting("look", Look.PLAIN);
+					private final List<Material> blocks = setting("blocks", List.of(Material.STONE, Material.DIRT));
+					private final Kit kit = setting("kit", new Kit("Start", 5));
+
+					@Override
+					public void load() {
+						command("e2eoptions", (sender, args) -> log(goal + " " + open + " " + look + " " + blocks + " " + kit.price()));
+					}
+				}
+				""");
+		server.run("robot Steve use script settings options");
+		String fields = " | s0 TextInput, s1 BooleanInput, s2 SingleOptionInput, s3 TextInput | Save, Open the file, Close";
+		assertEquals(List.of("form Settings of Options | Only the file has kit." + fields), steveShown());
+		server.run("robot Steve fill 0 s0=many s1=false");
+		List<String> mistake = steveShown();
+		assertEquals(1, mistake.size());
+		assertTrue(mistake.getFirst().startsWith("form Settings of Options | 'goal' in settings/Options.yml is \"many\", and that isn't a number."), mistake.getFirst());
+		heard("Steve");
+		server.run("robot Steve fill 0 s0=25");
+		waitUntil(() -> heard("Steve").stream().anyMatch(message -> message.startsWith("Reloaded Options in ")));
+		assertEquals(List.of("no form"), steveShown());
+		assertEquals(List.of("25 false PLAIN [STONE, DIRT] 5"), loggedBy("Options", server.run("e2eoptions")));
+		server.run("robot Steve use script settings options");
+		steveShown();
+		server.run("robot Steve fill 0 s2=GOLDEN s3=sand");
+		waitUntil(() -> heard("Steve").stream().anyMatch(message -> message.startsWith("Reloaded Options in ")));
+		assertEquals(List.of("25 false GOLDEN [SAND] 5"), loggedBy("Options", server.run("e2eoptions")));
+
 		server.run("robot Steve leave");
 		Files.delete(scripts.resolveSibling("settings/Goal.yml"));
-		for (String name : List.of("Goal", "Talk", "Rights", "Robot")) Files.delete(scripts.resolve(name + ".java"));
+		Files.delete(scripts.resolveSibling("settings/Options.yml"));
+		for (String name : List.of("Options", "Goal", "Talk", "Rights", "Robot")) Files.delete(scripts.resolve(name + ".java"));
+		server.run("script reload Options");
 		server.run("script reload Goal");
 		server.run("script reload Talk");
 		server.run("script reload Rights");
@@ -1008,7 +1067,18 @@ class ServerE2ETest {
 			server.waitFor("read it before you turn it on with /script enable Gift.");
 			server.send("script get " + website.address("/raw/Nothing"));
 			server.waitFor("127.0.0.1 answers with error 404: there's nothing at this address.");
+
+			ByteArrayOutputStream ruby = new ByteArrayOutputStream();
+			ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "png", ruby);
+			website.page("/4711", ruby.toByteArray());
+			server.send("script get " + website.address("/4711") + " gems/ruby");
+			String code = "texture(item(Material.PAPER, \"ruby\"), \"gems/ruby.png\")";
+			server.waitFor("In a script: " + code);
+			server.send("script run " + code + ".getItemMeta().getItemModel()");
+			server.waitFor("script.java:flat/gems/ruby");
 		}
+		Files.delete(scripts.resolveSibling("pack/gems/ruby.png"));
+		Files.delete(scripts.resolveSibling("pack/gems"));
 		assertTrue(Files.exists(scripts.resolve("-Gift.java")));
 		assertUnknown("e2egift");
 		server.send("script enable Gift");
@@ -1127,6 +1197,9 @@ class ServerE2ETest {
 		server.run("robot Steve join");
 		server.run("robot Bob join");
 		server.run("robot Bob wait");
+		// Until that part of the world is really there.
+		server.run("script run later(15, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
 		assertEquals(List.of("zombie false", "zombie true", "false false false true"), loggedBy("Zones", server.run("e2ezones")));
 		assertEquals(List.of("50 130 -4 to 52 131 -3 in world true AIR"), loggedBy("Zones", server.run("e2epaste")));
 
@@ -1677,6 +1750,12 @@ class ServerE2ETest {
 		assertHas(info, "Events: PlayerJoinEvent, PlayerQuitEvent");
 		assertHas(server.run("script info"), "All scripts together take ");
 
+		assertHas(server.run("script project"), "plugins/script.java is a project now.");
+		assertTrue(Files.exists(scripts.resolveSibling("gradle/wrapper/gradle-wrapper.properties")));
+		List<String> versions = Files.readAllLines(scripts.resolveSibling("gradle.properties"));
+		assertTrue(versions.contains("paper=" + System.getProperty("scriptjava.paper") + ".build.+"), versions.toString());
+		assertTrue(System.getProperty("scriptjava.jar").endsWith("script.java-" + versions.get(2).replace("scriptjava=", "") + ".jar"), versions.toString());
+
 		// What's running now is copied before the first time it's saved again.
 		server.run("script run vars.set(\"e2ebackup\", 1)");
 		for (int i = 0; i < 2; i++) assertHas(server.run("script save"), "Saved the variables.");
@@ -2214,6 +2293,134 @@ class ServerE2ETest {
 		}
 	}
 
+	/** Near players in a world, and always the same number in an area. */
+	@Test
+	@Order(124)
+	void mobsAppearByThemselves() throws IOException {
+		loadRobot();
+		load("Homes", """
+				public class Homes extends Script {
+					private World moon;
+					private ScriptMob<Husk> martian;
+					private ScriptMob<Zombie> boss;
+					private final List<ScriptMob<?>> others = new ArrayList<>();
+					private Zombie before;
+
+					@Override
+					public void load() {
+						makeMoon();
+						martian = customMob("e2emartian", Husk.class, "<gold>Martian").size(1.2).spawnsIn(moon, 5);
+						boss = customMob("e2eboss", Zombie.class, "Boss", zombie -> zombie.setAI(false)).onlyOne()
+								.spawnsIn(area(moon, 200, -60, 0, 220, -50, 20), 1, seconds(20));
+						for (Class<? extends LivingEntity> type : List.of(Cow.class, Spider.class, Ghast.class, Slime.class, Horse.class, Ravager.class,
+								Phantom.class, Cod.class, Guardian.class, ArmorStand.class)) {
+							others.add(customMob("e2e" + type.getSimpleName(), type, "").spawnsIn(area(moon, -20, -61, -20, 20, -40, 20), 1));
+						}
+						playerCommand("e2ehomes <do> [x]", (player, args) -> {
+							switch (args[0]) {
+								case "go" -> player.teleport(new Location(moon, Integer.parseInt(args[1]), -60, 0.5));
+								case "martians" -> log(martian.all().size() + " martians, " + martian.all().stream().filter(husk -> husk.isValid() && !husk.isPersistent()
+										&& husk.getY() == -60 && husk.getLocation().distance(player.getLocation()) < 97).count() + " good, "
+										+ moon.getEntitiesByClass(Husk.class).size() + " husks");
+								case "others" -> log("missing " + others.stream().filter(kind -> kind.all().size() != 1).map(kind -> kind.all().size() + " "
+										+ moon.getEntities().stream().filter(kind::is).count() + " of " + others.indexOf(kind)).toList() + ", swims " + others.get(7).all().getFirst().isInWater());
+								case "boss" -> {
+									log(boss.all().size() + " bosses, " + (!boss.all().isEmpty() && boss.all().getFirst().equals(before) ? "the same" : "not the same"));
+									if (!boss.all().isEmpty()) before = boss.all().getFirst();
+								}
+								case "kill" -> boss.all().getFirst().setHealth(0);
+								case "peaceful" -> moon.setDifficulty(Difficulty.PEACEFUL);
+								case "again" -> {
+									deleteWorld("e2emoon");
+									makeMoon();
+								}
+							}
+						});
+					}
+
+					private void makeMoon() {
+						moon = flatWorld("e2emoon");
+						moon.setDifficulty(Difficulty.NORMAL);
+						moon.setGameRule(GameRules.SPAWN_MOBS, false);
+						for (int x = 8; x < 16; x++) for (int z = 8; z < 16; z++) for (int y = -63; y < -60; y++) moon.getBlockAt(x, y, z).setType(Material.WATER);
+					}
+				}
+				""");
+		server.run("robot Steve join");
+		// Nobody follows them then.
+		server.run("gamemode creative Steve");
+		goHome(0);
+		waitForMartians();
+		assertEquals(List.of("missing [], swims true"), homes("others"));
+		assertEquals(List.of("0 bosses, not the same"), homes("boss"));
+
+		goHome(180);
+		sprint(5);
+		assertEquals(List.of("1 bosses, not the same"), homes("boss"));
+		// The first ones are gone, because nobody is there any more.
+		waitForMartians();
+		assertEquals(List.of("1 bosses, the same"), homes("boss"));
+		server.run("robot Steve use e2ehomes kill");
+		sprint(15);
+		assertEquals(List.of("0 bosses, not the same"), homes("boss"));
+		sprint(10);
+		assertEquals(List.of("1 bosses, not the same"), homes("boss"));
+
+		// When that part of the world unloads, it's not dead, so the next one doesn't have to wait.
+		server.run("robot Steve use e2ehomes go 3000");
+		sprint(60);
+		assertEquals(List.of("0 bosses, not the same"), homes("boss"));
+		goHome(180);
+		sprint(5);
+		assertEquals(List.of("1 bosses, not the same"), homes("boss"));
+
+		sprint(60);
+		server.send("script reload Homes");
+		server.waitFor("Reloaded Homes");
+		assertEquals(List.of("0 martians, 0 good, 0 husks"), homes("martians"));
+		waitForMartians();
+		server.run("robot Steve use e2ehomes peaceful");
+		sprint(60);
+		assertEquals(List.of("0 martians, 0 good, 0 husks"), homes("martians"));
+
+		server.run("robot Steve use e2ehomes again");
+		goHome(0);
+		waitForMartians();
+
+		server.run("robot Steve leave");
+		for (String name : List.of("Homes", "Robot")) {
+			Files.delete(scripts.resolve(name + ".java"));
+			server.run("script reload " + name);
+		}
+		server.run("script run deleteWorld(\"e2emoon\")");
+	}
+
+	/** Sometimes there are less, because the game takes the ones away that nobody meets. */
+	private static void waitForMartians() {
+		sprint(30);
+		waitUntil(() -> {
+			sprint(5);
+			return homes("martians").equals(List.of("5 martians, 5 good, 5 husks"));
+		});
+	}
+
+	private static void goHome(int x) {
+		server.run("robot Steve use e2ehomes go " + x);
+		// The world doesn't load faster when time does.
+		server.run("script run later(40, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
+	}
+
+	private static List<String> homes(String what) {
+		return loggedBy("Homes", server.run("robot Steve use e2ehomes " + what));
+	}
+
+	/** Lets this many seconds of the game go by, as fast as the server can. */
+	private static void sprint(int seconds) {
+		server.send("tick sprint " + seconds + "s");
+		server.waitFor("Sprint completed");
+	}
+
 	@Test
 	@Order(108)
 	void worldsComeAndGo() throws IOException {
@@ -2299,7 +2506,7 @@ class ServerE2ETest {
 		assertEquals(List.of("in world at 0 0"), loggedBy("Places", server.run("robot Steve use e2eworld where")));
 
 		// Things that die or get hurt do that while the server goes through its worlds.
-		server.run("robot Steve use e2eworld tick");
+		server.send("robot Steve use e2eworld tick");
 		server.waitFor("(EntityDamageEvent): IllegalStateException: Worlds can't come and go in the middle of this event. Do it right after it, with later(1, () -> ...).");
 
 		server.run("robot Steve use e2eworld go e2ecopy");
@@ -3337,6 +3544,106 @@ class ServerE2ETest {
 		reloadAll();
 	}
 
+	@Test
+	@Order(123)
+	void browsersOpenPagesOfScripts() throws Exception {
+		loadRobot();
+		load("Pages", """
+				public class Pages extends Script {
+					record Online(int players, List<String> worlds) {}
+					record Vote(String player, int stars) {}
+
+					@Override
+					public void load() {
+						placeholder("e2eonline", () -> Bukkit.getOnlinePlayers().size() + " online");
+						website("/top", visit -> {
+							WebPage page = page("<gold>The richest");
+							for (TopPlayer top : vars.top("e2ecoins", 10)) page.row(top.place() + ".", top.name(), top.value());
+							return page.text("<lang:block.minecraft.diamond_ore> and %script_e2eonline%");
+						});
+						website("/player/<name>", visit -> {
+							Player player = player(visit.get("name"));
+							return player == null ? null : page(player.getName()).row(player, player.getLevel());
+						});
+						website("/api/online", visit -> new Online(Bukkit.getOnlinePlayers().size(), List.of(world("world").getName())));
+						website("/api/vote", visit -> {
+							if (!"secret".equals(visit.header("Authorization"))) return null;
+							Vote vote = visit.body(Vote.class);
+							log(vote.player() + " gives " + vote.stars());
+							return "Thank you!";
+						});
+						website("/slow", visit -> {
+							Thread.sleep(20);
+							return "done at " + Bukkit.getCurrentTick();
+						});
+						playerCommand("e2elink", (player, args) -> {
+							vars.of(player).set("e2ecoins", 12.5);
+							log(webAddress(player, "/top"));
+						});
+						playerCommand("e2epoor", (player, args) -> vars.of(player).delete("e2ecoins"));
+					}
+				}
+				""");
+		server.run("robot Steve join");
+		String address = loggedBy("Pages", server.run("robot Steve use e2elink")).getFirst();
+		String port = valueOf("Bukkit.getPort()");
+		assertEquals("http://localhost:" + port + "/top", address);
+
+		String start = "http://localhost:" + port;
+		String top = browse(to(start + "/top"));
+		assertTrue(top.startsWith("200 text/html; charset=utf-8 <!doctype html>"), top);
+		assertTrue(top.contains("""
+				<h1><span style="color:#FFAA00">The richest</span></h1>
+				<table>
+				<tr><td>1.</td><td>Steve</td><td class="number">12.5</td></tr>
+				</table>
+				<p>Diamond Ore and 1 online</p>"""), top);
+		assertTrue(browse(to(start + "/player/steve/")).contains("<td>Steve</td><td class=\"number\">0</td>"));
+		String nothing = "404 text/plain; charset=utf-8 There's nothing here.";
+		assertEquals(nothing, browse(to(start + "/player/Alex")));
+		assertEquals(nothing, browse(to(start + "/")));
+		assertEquals("200 application/json {\"players\":1,\"worlds\":[\"world\"]}", browse(to(start + "/api/online")));
+		assertEquals("200", browse(to(start + "/script.java/monocraft.woff2")).substring(0, 3));
+
+		BodyPublisher vote = BodyPublishers.ofString("{\"player\":\"Steve\",\"stars\":5}");
+		assertEquals(nothing, browse(to(start + "/api/vote").POST(vote)));
+		assertEquals("200 text/plain; charset=utf-8 Thank you!", browse(to(start + "/api/vote").header("Authorization", "secret").POST(vote)));
+		server.waitFor("[Pages] Steve gives 5");
+		assertEquals("400 text/plain; charset=utf-8 What you sent isn't JSON. It starts with 5 stars",
+				browse(to(start + "/api/vote").header("Authorization", "secret").POST(BodyPublishers.ofString("5 stars"))));
+
+		// The game goes on while a lot of people look at something slow.
+		List<CompletableFuture<String>> many = new ArrayList<>();
+		for (int i = 0; i < 10; i++) many.add(CompletableFuture.supplyAsync(() -> browse(to(start + "/slow"))));
+		assertEquals(10, many.stream().map(CompletableFuture::join).distinct().count(), "only one in each tick");
+
+		assertHas(server.run("script info Pages"), "Web pages: /api/online, /api/vote, /player/<name>, /slow, /top");
+		assertTrue(status(Integer.parseInt(port)).contains("\"players\""));
+		server.run("robot Steve use e2epoor");
+		server.run("robot Steve leave");
+		for (String name : List.of("Pages", "Robot")) {
+			Files.delete(scripts.resolve(name + ".java"));
+			server.run("script reload " + name);
+		}
+		// Now there's only the game at this port again.
+		assertThrows(IOException.class, () -> download(address));
+		assertTrue(status(Integer.parseInt(port)).contains("\"players\""));
+	}
+
+	private static HttpRequest.Builder to(String address) {
+		return HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(20));
+	}
+
+	/** Like "200 text/plain Hello". */
+	private static String browse(HttpRequest.Builder request) {
+		try {
+			HttpResponse<String> answer = HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+			return answer.statusCode() + " " + answer.headers().firstValue("Content-Type").orElseThrow() + " " + answer.body();
+		} catch (IOException | InterruptedException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	private static void reloadAll() {
 		server.send("script reload all");
 		server.waitFor("]: Reloaded ");
@@ -3803,6 +4110,157 @@ class ServerE2ETest {
 			Files.delete(scripts.resolve(name + ".java"));
 			server.run("script reload " + name);
 		}
+	}
+
+	@Test
+	@Order(198)
+	void cutscenesShowPlaces() throws Exception {
+		loadRobot();
+		load("Film", """
+				public class Film extends Script {
+					@Override
+					public void load() {
+						Location middle = new Location(world("world"), 100.5, 80, 100.5);
+						playerCommand("e2estart", (player, args) -> {
+							player.setGameMode(GameMode.ADVENTURE);
+							player.setAllowFlight(true);
+							player.teleport(new Location(world("world"), 5.5, 10, 6.5, 90, 20));
+						});
+						playerCommand("e2efilm", (player, args) -> {
+							cutscene(player, ticks(40), circle(middle, 10, 20)).lookAt(middle).onEnd(() -> log("over " + state(player)));
+							log(state(player));
+						});
+						playerCommand("e2elong", (player, args) -> cutscene(player, minutes(5), circle(middle, 10, 20)).onEnd(() -> log("over " + state(player))));
+						playerCommand("e2eskip", (player, args) -> cutscene(player, minutes(5), circle(middle, 10, 20)).canSkip().onEnd(() -> log("over " + state(player))));
+						playerCommand("e2enether", (player, args) ->
+								cutscene(player, ticks(20), new Location(world("world_nether"), 0.5, 100, 0.5)).onEnd(() -> log("over " + state(player))));
+						playerCommand("e2elook", (player, args) -> {
+							player.setGameMode(GameMode.SPECTATOR);
+							player.setSpectatorTarget(world("world").spawn(player.getLocation(), ArmorStand.class, stand -> {
+								stand.setPersistent(false);
+								stand.setGravity(false);
+							}));
+						});
+						command("e2ewhere", (sender, args) -> log(state(player("Steve"))));
+						command("e2erise", (sender, args) -> player("Steve").spigot().respawn());
+						command("e2edisplays", (sender, args) -> log("displays " + world("world").getEntitiesByClass(ItemDisplay.class).size()));
+					}
+
+					private static String state(Player player) {
+						Location place = player.getLocation();
+						Entity view = player.getSpectatorTarget();
+						return place.getWorld().getName() + " " + place.getX() + " " + place.getY() + " " + place.getZ() + " " + place.getYaw() + " " + player.getGameMode()
+								+ " " + player.getAllowFlight() + (view == null ? "" : " through " + view.getType());
+					}
+				}
+				""");
+		String before = "world 5.5 10.0 6.5 90.0 ADVENTURE true";
+		server.run("robot Steve join");
+		server.run("robot Steve use e2estart");
+		steveShown();
+		assertEquals(List.of("world 110.5 80.0 100.5 90.0 SPECTATOR true"), loggedBy("Film", server.run("robot Steve use e2efilm")));
+		server.waitFor("over " + before);
+		assertEquals(List.of("view of item_display at 90 degrees", "view of its own"), steveShown());
+		String flight = loggedBy("Robot", server.run("robot Steve flight")).getFirst();
+		// All turns are the same, so it doesn't shake.
+		assertTrue(flight.matches("Steve flight (39|40) turns, 8\\.[4-6] to 8\\.[5-7] degrees"), flight);
+		assertEquals(List.of("displays 0"), loggedBy("Film", server.run("e2edisplays")));
+
+		// Nobody can look away, except when they can skip it.
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.run("robot Steve press sneak");
+		server.run("robot Steve wait");
+		server.waitFor("Steve waited");
+		assertTrue(steveIs().endsWith("SPECTATOR true through ITEM_DISPLAY"), steveIs());
+		server.run("robot Steve press stand");
+		server.run("robot Steve use e2eskip");
+		waitUntilSteveWatches();
+		server.send("robot Steve press sneak");
+		server.waitFor("over " + before);
+		server.run("robot Steve press stand");
+
+		server.send("robot Steve use e2enether");
+		server.waitFor("over " + before);
+
+		// What others do with them stays.
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.send("tp Steve 20.5 70 20.5");
+		server.waitFor("over world 20.5 70.0 20.5");
+		assertTrue(steveIs().endsWith(" ADVENTURE true"), steveIs());
+		server.run("robot Steve use e2estart");
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.send("gamemode creative Steve");
+		server.waitFor("over world 5.5 10.0 6.5 90.0 CREATIVE true");
+
+		// Someone who dies is alive again without it. Then nobody can fly any more, but that's always so.
+		server.run("robot Steve use e2estart");
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.run("robot Steve heard");
+		server.send("kill Steve");
+		server.waitFor("over ");
+		server.run("e2erise");
+		assertTrue(steveIs().endsWith(" ADVENTURE false"), steveIs());
+
+		// Leaving, a reload, a crash and a stop all bring them back. The server itself forgets who can fly when they leave.
+		String returned = "world 5.5 10.0 6.5 90.0 ADVENTURE false";
+		server.run("robot Steve use e2estart");
+		server.run("robot Steve leave");
+		server.run("robot Steve returns");
+		assertEquals(returned, steveIs());
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.run("robot Steve leave");
+		server.run("robot Steve returns");
+		assertEquals(returned, steveIs());
+		server.run("robot Steve use e2estart");
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.send("script reload Film");
+		server.waitFor("Reloaded Film");
+		assertEquals(before, steveIs());
+
+		// Someone who looks through something else already.
+		server.run("robot Steve use e2elook");
+		String looks = "world 5.5 10.0 6.5 90.0 SPECTATOR true";
+		assertEquals(looks + " through ARMOR_STAND", steveIs());
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.send("script reload Film");
+		server.waitFor("Reloaded Film");
+		assertEquals(looks, steveIs());
+		server.run("robot Steve use e2estart");
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		server.run("save-all flush");
+		server.crash();
+		server.start();
+		server.run("robot Steve returns");
+		assertEquals(before, steveIs());
+		assertEquals("0", valueOf("player(\"Steve\").getPersistentDataContainer().getKeys().size()"));
+		assertEquals(List.of("displays 0"), loggedBy("Film", server.run("e2edisplays")));
+		server.run("robot Steve use e2elong");
+		waitUntilSteveWatches();
+		assertEquals(0, server.stop());
+		server.start();
+		server.run("robot Steve returns");
+		assertEquals(returned, steveIs());
+		server.run("robot Steve leave");
+		for (String name : List.of("Film", "Robot")) {
+			Files.delete(scripts.resolve(name + ".java"));
+			server.run("script reload " + name);
+		}
+	}
+
+	private static String steveIs() {
+		return loggedBy("Film", server.run("e2ewhere")).getFirst();
+	}
+
+	private static void waitUntilSteveWatches() {
+		waitUntil(() -> steveIs().endsWith("through ITEM_DISPLAY"));
 	}
 
 	@Test

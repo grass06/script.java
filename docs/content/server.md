@@ -1,6 +1,6 @@
 # server
 
-Console commands, the server list, websites, Discord and other plugins.
+Console commands, the server list, websites, your own web pages, Discord and other plugins.
 
 ## run commands
 
@@ -141,6 +141,130 @@ public class Profiles extends Script {
 	}
 }
 ```
+
+## your own web pages
+
+<!-- search: website http server html rest api json endpoint webhook browser stats leaderboard port link form post listen -->
+
+With `website` your server has a page that everyone can open in a browser. It's on the port of the game, so you don't need anything else for it.
+
+```java
+public class TopList extends Script {
+	@Override
+	public void load() {
+		website("/top", visit -> {
+			WebPage page = page("<gold>The richest players");
+			for (TopPlayer top : vars.top("coins", 20)) {
+				page.row(top.place() + ".", top.name(), top.value());
+			}
+			return page;
+		});
+		playerCommand("toplist", (player, args) -> {
+			String address = webAddress(player, "/top");
+			send(player, "<click:open_url:'" + address + "'><aqua><u>Open the list");
+		});
+	}
+}
+```
+
+For someone who plays on `play.example.com`, this page is at `http://play.example.com:25565/top`. `webAddress` knows that for each player, so you can send them a link.
+
+What you add to a page is below each other. All texts can have [colors](messages.md#colors) and [placeholders](messages.md#placeholders).
+
+| You write | What it is |
+|---|---|
+| `page("<gold>Top")` | A new page with this title |
+| `.text("Hello")` | Some text |
+| `.title("More")` | A smaller title |
+| `.row("Steve", 12)` | A row of a table. Numbers are on the right. |
+| `.link("Map", "/map")` | A button that opens another page |
+| `.picture("https://example.com/map.png")` | A picture from the web |
+| `.refresh(seconds(5))` | The page shows what's new every 5 seconds. |
+| `.html("<hr>")` | Your own HTML |
+
+A part of the address can be anything. Give it a name in `<` and `>`, and `get` says what it is. When you give back `null`, there's no page:
+
+```java
+website("/", visit -> {
+	WebPage page = page("<green>" + players().size() + " players are online").refresh(seconds(5));
+	for (Player player : players()) {
+		page.row(player, player.getWorld().getName(), player.getPing() + " ms");
+	}
+	return page.title("More").link("The richest players", "/top");
+});
+
+website("/player/<name>", visit -> {
+	OfflinePlayer player = Bukkit.getOfflinePlayerIfCached(visit.get("name"));
+	if (player == null) return null;
+
+	return page("<aqua>" + player.getName())
+			.picture("https://mc-heads.net/body/" + player.getUniqueId())
+			.text("Was here for " + timeText(player.getStatistic(Statistic.PLAY_ONE_MINUTE)))
+			.row("Coins", vars.of(player).getInt("coins"))
+			.row("Deaths", player.getStatistic(Statistic.DEATHS));
+});
+```
+
+`get` also has what's behind a `?`, like `visit.get("page")` for `/top?page=2`, and what people write in a form:
+
+```java
+website("/apply", visit -> {
+	if (visit.method().equals("POST")) {
+		log(visit.get("name") + " wants to build here: " + visit.get("why"));
+		return page("<green>Thank you!").text("We'll have a look.");
+	}
+	return page("Do you want to build here?").html("""
+			<form method="post">
+				<p><input name="name" placeholder="Your name"></p>
+				<p><textarea name="why" placeholder="Why?"></textarea></p>
+				<button>Send</button>
+			</form>
+			""");
+});
+```
+
+- Everyone can open these pages, not only players. So don't show anything that's secret.
+- Put `escape` around what players wrote, like in the chat, and never use it in `.html`.
+- The code runs on the server's main thread. When a lot of people want to see something, they wait, and the game goes first.
+- The addresses start with `http://`, so some browsers ask first whether you really want to open them.
+- When players join through a proxy like Velocity, set `web-port` and `web-address` in [`config.yml`](textures.md#how-players-get-it).
+
+## data for other programs
+
+<!-- search: website http json rest api endpoint webhook receive send listen server curl secret key token vote tebex -->
+
+A [page](#your-own-web-pages) can also give back a record, a list or a map. That becomes JSON, here `{"players":12,"tps":20.0}`:
+
+```java
+record Online(int players, double tps) {}
+
+website("/api/online", visit -> new Online(players().size(), Bukkit.getTPS()[0]));
+```
+
+Programs can also send something to your server. Let them send a secret key too, because everyone else can find this address as well:
+
+```java
+public class Votes extends Script {
+	record Vote(String player) {}
+
+	private final String key = setting("key", "", "Who sends a vote has to know this");
+
+	@Override
+	public void load() {
+		if (key.isEmpty()) return;
+
+		website("/api/vote", visit -> {
+			if (!key.equals(visit.header("Authorization"))) return null;
+
+			Vote vote = visit.body(Vote.class);
+			broadcast("<yellow>" + escape(vote.player()) + " <gold>voted for this server!");
+			return "Thank you!";
+		});
+	}
+}
+```
+
+This is how a program sends one: `curl http://play.example.com:25565/api/vote -H "Authorization: the key" -d "{\"player\":\"Steve\"}"`. `visit.body()` without a type is the text that it sent. When you give back text, that's shown like it is.
 
 ## discord
 

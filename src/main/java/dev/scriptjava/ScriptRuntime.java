@@ -23,11 +23,13 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Location;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -44,7 +46,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 
 /** Runs one version of a script, and takes away everything it registered when that version has to go. */
-final class ScriptRuntime {
+final class ScriptRuntime implements Form.Owner {
 	/** For the script whose constructor is running: it has no parameters, so this is how it finds its runtime. */
 	private static final ThreadLocal<ScriptRuntime> CREATING = new ThreadLocal<>();
 	/** The tasks that scripts start. */
@@ -82,7 +84,9 @@ final class ScriptRuntime {
 	private boolean hasQuestions;
 	private boolean hasStanding;
 	private boolean hasForms;
+	private boolean hasCutscenes;
 	private boolean hasSteps;
+	private boolean hasWebsites;
 	/** Who has a form of this script on the screen. When someone closes one with Escape, nobody tells the server. */
 	private final Set<Player> formViewers = new HashSet<>();
 	/** Null until they're used. */
@@ -325,6 +329,12 @@ final class ScriptRuntime {
 		}));
 		if (times <= 0) repeating.cancel();
 		return repeating;
+	}
+
+	/** @param play gets the pitch of every note */
+	Task melody(String notes, long pause, DoubleConsumer play) {
+		List<List<Double>> moments = Melody.read(notes);
+		return repeat(moments.size(), pause, (i, _) -> moments.get(i).forEach(play::accept));
 	}
 
 	/** @param player the steps stop when they leave, null for nobody */
@@ -591,11 +601,24 @@ final class ScriptRuntime {
 		standing.start();
 	}
 
+	Cutscene cutscene(Player player, long time, List<Location> places) {
+		Cutscene scene = new Cutscene(this, player, time, places);
+		if (!hasCutscenes && !closed) {
+			hasCutscenes = true;
+			cleanups.add(() -> Cutscene.stopAll(this));
+			onQuit(Cutscene::stop);
+			Cutscene.listen(this);
+		}
+		scene.start();
+		return scene;
+	}
+
 	Form form(String title) {
 		return new Form(this, title);
 	}
 
-	void showForm(Player player, Form form) {
+	@Override
+	public void showForm(Player player, Form form) {
 		if (closed || !player.isOnline()) return;
 		if (!hasForms) {
 			hasForms = true;
@@ -606,7 +629,8 @@ final class ScriptRuntime {
 		platform.showForm(player, form);
 	}
 
-	void formDone(Player player, TaskCallback code) {
+	@Override
+	public void formDone(Player player, TaskCallback code) {
 		later("form", 0, () -> {
 			formViewers.remove(player);
 			code.run();
@@ -779,7 +803,7 @@ final class ScriptRuntime {
 		if (mobs == null) {
 			mobs = new ScriptMobs(this);
 			cleanups.add(() -> {
-				mobs.hideBars();
+				mobs.close();
 				ScriptMob.ALL.removeAll(this);
 			});
 		}
@@ -801,6 +825,15 @@ final class ScriptRuntime {
 
 	void placeholder(String name, boolean perPlayer, PlayerPlaceholderCallback code) {
 		if (!closed) Placeholders.add(name, this, perPlayer, code);
+	}
+
+	void website(String path, WebsiteCallback code) {
+		if (closed) return;
+		if (!hasWebsites) {
+			hasWebsites = true;
+			cleanups.add(() -> platform.websites().removeAll(this));
+		}
+		platform.websites().add(this, path, code);
 	}
 
 	Task async(String where, TaskCallback code) {
@@ -852,7 +885,7 @@ final class ScriptRuntime {
 
 	private static <T> T get(WebRequest wanted, Class<T> type) throws InterruptedException {
 		HttpRequest request = wanted.build();
-		return Web.read(Web.text(request), type, request.uri().getHost());
+		return Web.read(Web.text(request), type, "The answer of " + request.uri().getHost());
 	}
 
 	/**
@@ -931,6 +964,7 @@ final class ScriptRuntime {
 		parts.put("Biomes", ScriptBiome.ALL.names(this));
 		parts.put("Mobs", ScriptMob.ALL.names(this));
 		parts.put("Placeholders", Placeholders.of(this));
+		parts.put("Web pages", platform.websites().of(this));
 		parts.put("Running", running());
 		List<String> others = new ArrayList<>();
 		if (recipes > 0) others.add(Plural.of(recipes, "recipe"));

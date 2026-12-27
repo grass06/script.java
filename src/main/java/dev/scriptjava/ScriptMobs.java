@@ -44,6 +44,8 @@ final class ScriptMobs {
 	private final Map<UUID, Present<?>> present = new LinkedHashMap<>();
 	/** How much players hurt them. This one also has the ones that aren't loaded now. */
 	private final Map<UUID, Map<UUID, Double>> damage = new HashMap<>();
+	/** Where they appear by themselves. */
+	private final List<MobHome<?>> homes = new ArrayList<>();
 	private boolean hasBars;
 
 	ScriptMobs(ScriptRuntime script) {
@@ -60,13 +62,13 @@ final class ScriptMobs {
 			UUID id = event.getEntity().getUniqueId();
 			Present<?> gone = present.remove(id);
 			if (gone != null) gone.stop();
-			if (event.getCause() != EntityRemoveEvent.Cause.UNLOAD) damage.remove(id);
+			if (event.getCause() != EntityRemoveEvent.Cause.UNLOAD || !event.getEntity().isPersistent()) damage.remove(id);
 		});
 		// Late, so that other scripts and plugins can say no first.
 		script.listen(CreatureSpawnEvent.class, EventPriority.HIGH, event -> {
 			if (event.isCancelled() || event.getSpawnReason() != SpawnReason.NATURAL) return;
 			for (ScriptMob<?> kind : ScriptMob.ALL.of(script)) {
-				if (ours(event.getEntity()) == null) kind.maybeChange(event.getEntity());
+				if (ScriptMob.ALL.of(event.getEntity().getPersistentDataContainer()) == null) kind.maybeChange(event.getEntity());
 			}
 		});
 		script.listen(EntityDamageByEntityEvent.class, EventPriority.HIGH, event -> {
@@ -168,8 +170,15 @@ final class ScriptMobs {
 		script.onQuit(player -> present.values().forEach(each -> each.viewers.remove(player)));
 	}
 
-	void hideBars() {
+	void add(MobHome<?> home) {
+		homes.add(home);
+		home.open();
+	}
+
+	/** When the script goes. */
+	void close() {
 		present.values().forEach(Present::hideBar);
+		homes.forEach(MobHome::close);
 	}
 
 	/** One that's in a loaded part of a world. */

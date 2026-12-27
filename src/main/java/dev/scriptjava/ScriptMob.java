@@ -6,14 +6,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.kyori.adventure.bossbar.BossBar;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -84,7 +87,7 @@ public final class ScriptMob<T extends LivingEntity> {
 	public T spawn(Location place) {
 		if (place.getWorld() == null) throw new IllegalArgumentException("This place has no world. Is the world's name right?");
 		if (onlyOne) all().forEach(Entity::remove);
-		return script.platform().spawnMob(place, type, mob -> {
+		return script.platform().spawnMob(place, type, SpawnReason.CUSTOM, mob -> {
 			mob.setRemoveWhenFarAway(false);
 			change(mob);
 		});
@@ -100,6 +103,15 @@ public final class ScriptMob<T extends LivingEntity> {
 		return onlyOne && !mob.getUniqueId().toString().equals(Script.vars.getString(variable()));
 	}
 
+	/** Whether the only one is there, so that no other one can appear by itself. */
+	boolean isTaken() {
+		return onlyOne && !all().isEmpty();
+	}
+
+	double size() {
+		return size;
+	}
+
 	/** Whether something is one of these: {@code king.is(event.getEntity())}. */
 	public boolean is(Entity entity) {
 		ScriptMob<?> found = entity == null ? null : ALL.of(entity.getPersistentDataContainer());
@@ -112,7 +124,7 @@ public final class ScriptMob<T extends LivingEntity> {
 	}
 
 	/** Makes a normal one into one of these. */
-	private void change(T mob) {
+	void change(T mob) {
 		ALL.mark(mob.getPersistentDataContainer(), name);
 		if (mob instanceof Ageable ageable) ageable.setAdult();
 		if (!title.isEmpty()) {
@@ -126,7 +138,7 @@ public final class ScriptMob<T extends LivingEntity> {
 
 	/** For one that's about to appear by itself. */
 	void maybeChange(LivingEntity mob) {
-		if (naturalPercent <= 0 || mob.getType().getEntityClass() != type || onlyOne && !all().isEmpty()) return;
+		if (naturalPercent <= 0 || mob.getType().getEntityClass() != type || isTaken()) return;
 		if (Script.chance(naturalPercent)) script.run(name, () -> change(type.cast(mob)));
 	}
 
@@ -188,6 +200,39 @@ public final class ScriptMob<T extends LivingEntity> {
 	/** Makes some of the normal ones that appear by themselves into one of these: with 5, that's 5 of 100. */
 	public ScriptMob<T> naturally(double percent) {
 		naturalPercent = percent;
+		return this;
+	}
+
+	/**
+	 * Lets them appear by themselves in a world, day and night: {@code spawnsIn(mars, 5)}. There are never more than that many
+	 * around each player, and they go away when nobody is near.
+	 */
+	public ScriptMob<T> spawnsIn(World world, int most) {
+		return spawnsIn(world, most, _ -> true);
+	}
+
+	/** Only at places where this is true: {@code spawnsIn(world, 3, place -> place.getBlock().getBiome() == Biome.DESERT)}. */
+	public ScriptMob<T> spawnsIn(World world, int most, Predicate<Location> where) {
+		if (world == null) throw new IllegalArgumentException("This world isn't there. Is its name right?");
+		return add(new MobHome.Around<>(this, world, most, where));
+	}
+
+	/**
+	 * Keeps that many of them in an area as long as players are near: {@code spawnsIn(cemetery, 10)}. When one is killed, the
+	 * next one comes a few seconds later.
+	 */
+	public ScriptMob<T> spawnsIn(Area area, int most) {
+		return spawnsIn(area, most, MobHome.USUAL_PAUSE);
+	}
+
+	/** Waits that long until the next one comes when one is killed. That's for bosses: {@code spawnsIn(arena, 1, minutes(30))}. */
+	public ScriptMob<T> spawnsIn(Area area, int most, long pause) {
+		area.checkSize();
+		return add(new MobHome.Inside<>(this, area, most, pause));
+	}
+
+	private ScriptMob<T> add(MobHome<T> home) {
+		if (script.isRunning()) script.mobs().add(home);
 		return this;
 	}
 

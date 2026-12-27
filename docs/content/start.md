@@ -473,8 +473,10 @@ You also need it for these commands. `/sj` works too.
 | `/script info [script]` | Shows which commands, events and timers a script has, and how much [time it takes](errors.md#lag) |
 | `/script new <name>` | Makes a new script with a command in it, to start from |
 | `/script example [name]` | Adds one of the [whole scripts](scripts.md#homesjava). Without a name, it shows which ones there are. |
-| `/script get <link>` | Gets a script from a website. See [scripts from a website](#scripts-from-a-website). |
+| `/script get <link> [name]` | Gets a script, a picture or a sound from a website. See [scripts from a website](#scripts-from-a-website). |
 | `/script edit <script> [line]` | Opens a script in the game. See [edit scripts in the game](#edit-scripts-in-the-game). |
+| `/script settings <script>` | Opens [the settings](script.md#settings) of a script in a window in the game |
+| `/script project` | Makes a project for IntelliJ IDEA or VS Code. See [autocomplete](#autocomplete). |
 | `/script copy <what>` | Gives you the code for a place, an item, a block or an area. See [copy from the game](#copy-from-the-game). |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game. See [find an event](events.md#find-an-event). |
 | `/script item <name> [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
@@ -498,7 +500,8 @@ Scripts can be in folders. `scripts/games/Parkour.java` is called `games/Parkour
 | `/script edit shop` | The script `Shop` |
 | `/script edit shop 25` | The same, but it goes to line 25 |
 | `/script edit shared/Money` | [Shared code](script.md#shared-code) |
-| `/script edit settings/Shop` | [The settings](script.md#settings) of that script |
+| `/script edit settings/Shop` | The file with [the settings](script.md#settings) of that script |
+| `/script settings shop` | The same settings, but each one has its own place to fill in |
 | `/script edit config.yml` | [The settings](#settings) of script.java itself, and `texts.yml` works too |
 
 | In the window | What it does |
@@ -516,7 +519,7 @@ At first nobody can use it, for the same reason as [`/script run`](#try-code): c
 
 ## scripts from a website
 
-<!-- search: download link url github gist gitlab pastebin pastes import share friend raw install someone else -->
+<!-- search: download link url github gist gitlab pastebin pastes import share friend raw install someone else picture image sound png ogg -->
 
 `/script get <link>` saves a script that someone put on a website. Copy the link of the page where you see the code:
 
@@ -530,6 +533,14 @@ At first nobody can use it, for the same reason as [`/script run`](#try-code): c
 | Other sites | The link of the code alone. It's often behind a button called "Raw". |
 
 The script is disabled at first, because code from others can do anything on your server's computer. Click on the message in the chat to read it. When it's fine, use `/script enable`.
+
+The link of a picture, a sound or a 3D model works too. You can say what the file should be called:
+
+| You type | What you get |
+|---|---|
+| `/script get https://example.com/4711.png ruby` | `ruby.png` in the folder `pack`, for [items](textures.md#pictures-on-items) and [texts](textures.md#icons-in-texts) |
+| `/script get https://example.com/bell.ogg` | `bell.ogg` in the folder `pack`, for [`sound`](textures.md#your-own-sounds) |
+| `/script get https://example.com/photo.jpg pictures/beach` | `beach.jpg` in the folder `pictures`, for [maps](world.md#pictures) |
 
 Only people who can use [`/script edit`](#edit-scripts-in-the-game) can use this.
 
@@ -567,17 +578,18 @@ At first it only works in the console. Code can do anything on the computer your
 
 ## settings
 
-<!-- search: config.yml option reload save automatic auto off operator run code backup library money -->
+<!-- search: config.yml option reload save automatic auto off operator run code backup library money update updates new version notify -->
 
 These are for script.java itself. They're in `plugins/script.java/config.yml`. Use `/script reload all` after you change one. Scripts have [their own settings](script.md#settings).
 
 | Setting | What it does |
 |---|---|
 | `reload-on-save` | With `true`, scripts load by themselves when you save them. With `false` you use `/script reload` for that. |
-| `operators-can-run-code` | With `true`, every operator can use [`/script run`](#try-code), [`/script edit`](#edit-scripts-in-the-game) and [`/script get`](#scripts-from-a-website). Only do this when you trust all of them with the computer your server runs on. |
+| `operators-can-run-code` | With `true`, every operator can use [`/script run`](#try-code), [`/script edit`](#edit-scripts-in-the-game), `/script settings` and [`/script get`](#scripts-from-a-website). Only do this when you trust all of them with the computer your server runs on. |
 | `backups` | How many [backups of the variables](variables.md#backups) there are. A new one is made every day, and the oldest one goes away. With 0 there are none. |
 | `money` | How [money](players.md#money) looks, like `$<amount>` or `<amount> coins` |
-| `pack-required`, `web-port` and `web-address` | [How players get your pictures and sounds](textures.md#how-players-get-it) |
+| `pack-required`, `web-port` and `web-address` | [How players get your pictures and sounds](textures.md#how-players-get-it), and where [your web pages](server.md#your-own-web-pages) are |
+| `look-for-updates` | With `true`, script.java asks its page on Hangar once a day whether there's a new version, and tells the console and admins. It never installs anything. |
 | `libraries` | Which [libraries](script.md#libraries) scripts can use. They're downloaded by themselves. |
 
 ## your own language
@@ -601,30 +613,14 @@ The words for times are also the ones that [`timeText`](time.md#cooldown) uses i
 
 ## autocomplete
 
-<!-- search: ide intellij idea vscode editor gradle suggestions -->
+<!-- search: ide intellij idea vscode visual studio code eclipse editor gradle suggestions project explanations -->
 
-Any text editor works. An IDE like [IntelliJ IDEA](https://www.jetbrains.com/idea/) also suggests what you can type and shows mistakes right away. For that, save this as `plugins/script.java/build.gradle` and open the `script.java` folder in the IDE. It needs [Gradle](https://gradle.org), and most IDEs bring that along.
+Any text editor works. An IDE also shows you what you can type, explains it and finds mistakes while you write. [IntelliJ IDEA](https://www.jetbrains.com/idea/) is a good one, or [VS Code](https://code.visualstudio.com) with its extensions for Java and Gradle. Both are free.
 
-```gradle build.gradle
-plugins {
-	id 'java'
-}
+- Use `/script project`. Then the folder `plugins/script.java` is a project.
+- Is the server on another computer? Copy that folder to yours.
+- Open the folder in the IDE. The first time it downloads a lot, so that takes a few minutes.
 
-repositories {
-	mavenCentral()
-	maven { url = 'https://repo.papermc.io/repository/maven-public/' }
-}
-
-dependencies {
-	compileOnly 'io.papermc.paper:paper-api:26.2.build.135-stable'
-	compileOnly fileTree('..') { include 'script.java-*.jar' }
-	// Your libraries. For the ones in config.yml, add lines like this:
-	// compileOnly 'net.objecthunter:exp4j:0.4.8'
-	compileOnly fileTree('libraries') { include '**/*.jar' }
-}
-
-java.toolchain.languageVersion = JavaLanguageVersion.of(25)
-sourceSets.main.java.srcDirs = ['scripts', 'shared']
-```
+Use the command again after an update of Minecraft or script.java, and when you add [libraries](script.md#libraries). What you change in the files of the project yourself stays.
 
 The IDE doesn't know that script.java imports the usual classes by itself, so it wants an `import` line for each of them, also for `dev.scriptjava.Script`. It adds them while you type. script.java doesn't mind those lines.

@@ -289,6 +289,8 @@ area(moon)
 
 `noise(x, z, 100)` goes up and down softly between -1 and 1, and each hill is about 100 blocks wide. So the ground is between 54 and 74 here. With `World.Environment.THE_END` it has the dark sky of the end. Leave that out for a normal sky.
 
+Who lives there? [Your own mobs](#your-own-mob) can appear in it with `spawnsIn(moon, 5)`.
+
 | Method | What it does |
 | --- | --- |
 | `height((x, z) -> 64 + 10 * noise(x, z, 100))` | The y of the highest block at each place. When you don't say it, that's 64 |
@@ -536,7 +538,7 @@ That's for one mob. If they should also do something, or if there are more of th
 
 ## your own mob
 
-<!-- search: custom mob special health damage speed size drop loot spawn natural naturally mythicmobs pet skill ability recognize cow -->
+<!-- search: custom mob special health damage speed size drop loot spawn natural naturally spawner respawn mythicmobs pet skill ability recognize cow -->
 
 `customMob` makes a new kind of mob out of one that's in the game. What you don't say stays the way it was.
 
@@ -559,6 +561,31 @@ playerCommand("runner", (player, args) -> runner.spawn(player.getLocation())).pe
 A player has 20 health, so `damage(3)` takes one and a half hearts from someone without armor. The boots drop 10 times out of 100. And with `naturally(5)`, 5 of 100 zombies that appear in the dark are runners.
 
 The word in front is how scripts recognize them. They stay in the world, and they're still runners after a reload or a restart. You can also get one with `/script mob runner`. None of them burn in the sun.
+
+With `spawnsIn` they appear on their own, in a world or in an [area](#areas). That's by day and by night, and also where no other mobs are:
+
+```java
+// Only in the desert, and never more than 3 around each player
+customMob("mummy", Husk.class, "<gold>Mummy")
+		.health(30)
+		.spawnsIn(world("world"), 3, place -> place.getBlock().getBiome() == Biome.DESERT);
+
+// There are always 10 of them in the cemetery
+Area cemetery = area(world("world"), 300, 60, 300, 340, 75, 340);
+customMob("ghoul", Zombie.class, "<gray>Ghoul")
+		.damage(5)
+		.spawnsIn(cemetery, 10);
+```
+
+| You write | Where they appear |
+| --- | --- |
+| `.naturally(5)` | Where normal ones do. 5 of 100 zombies are one of these then |
+| `.spawnsIn(moon, 5)` | Everywhere in a world, 24 to 48 blocks away from the players. There are never more than 5 around each player |
+| `.spawnsIn(moon, 5, place -> ...)` | The same, but only at places where the code says `true` |
+| `.spawnsIn(cemetery, 10)` | In an area. There are always 10, and 5 seconds after one is killed, the next one comes |
+| `.spawnsIn(cemetery, 1, minutes(30))` | The same, but the next one comes 30 minutes later. That's for a [boss](#boss) |
+
+The ones from `spawnsIn` aren't saved with the world. They go away when nobody is near, and new ones come when someone is there again. After a reload it starts from the beginning too. On peaceful there are no monsters, and they don't appear in [peaceful areas](#protect-an-area).
 
 They can do things too:
 
@@ -614,6 +641,7 @@ ScriptMob<WitherSkeleton> king = customMob("king", WitherSkeleton.class, "<dark_
 		.bossBar(BossBar.Color.RED)
 		.drop(ItemStack.of(Material.NETHER_STAR))
 		.xp(500)
+		.onlyOne()
 		.onHit((skeleton, target) -> target.setFireTicks(60))
 		.every(seconds(12), skeleton -> {
 			for (int i = 0; i < 3; i++) guard.spawn(skeleton.getLocation());
@@ -640,21 +668,20 @@ king.onDeath(skeleton -> {
 playerCommand("king", (player, args) -> king.spawn(player.getLocation())).permission("my.king");
 ```
 
-If it comes by itself, look first whether someone is there. `all` doesn't know the ones in places where nobody is. With `onlyOne` there's still never a second one, because the old one goes away when a new one spawns.
+With `onlyOne` there's never a second king: the old one goes away when a new one spawns.
+
+A boss can also come by itself. This one is there as soon as someone is less than 48 blocks away from its lair. After it was killed, the next one comes 20 minutes later:
 
 ```java
-ScriptMob<Ravager> beast = customMob("beast", Ravager.class, "<red>The Beast")
+Area lair = area(new Location(world("world"), 200, 70, 200), 10);
+
+customMob("beast", Ravager.class, "<red>The Beast")
 		.health(200)
 		.bossBar(BossBar.Color.PURPLE)
-		.onlyOne();
-Location lair = new Location(world("world"), 200.5, 70, 200.5);
-
-every(minutes(20), () -> {
-	if (lair.getNearbyPlayers(50).isEmpty() || !beast.all().isEmpty()) return;
-	beast.spawn(lair);
-	broadcast("<red>The Beast woke up!");
-});
+		.spawnsIn(lair, 1, minutes(20));
 ```
+
+It doesn't get farther away than 48 blocks either. When someone lures it out, it's back in its lair.
 
 A mob can have up to 1024 health. For more, change `settings.attribute.maxHealth.max` in the server's `spigot.yml`.
 

@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.RandomAccess;
 import java.util.Set;
 import java.util.function.DoubleConsumer;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -20,6 +21,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 
 /**
  * A box of blocks: {@code area(corner, otherCorner)}. The blocks at the corners are in it too. It knows who's in there, and
@@ -160,6 +162,16 @@ public final class Area {
 		return contains(block.getWorld(), block.getX(), block.getY(), block.getZ());
 	}
 
+	/** In blocks. 0 for what's in it, and endless for what's in another world. */
+	double distance(Location place) {
+		if (!world.equals(place.getWorld())) return Double.POSITIVE_INFINITY;
+		return new Vector(outside(place.getX(), lowX, highX), outside(place.getY(), lowY, highY), outside(place.getZ(), lowZ, highZ)).length();
+	}
+
+	private static double outside(double at, int low, int high) {
+		return at - Math.clamp(at, low, high + 1);
+	}
+
 	private boolean contains(World where, double x, double y, double z) {
 		if (isWhole) return where.equals(world);
 		return x >= lowX && x < highX + 1 && z >= lowZ && z < highZ + 1 && y >= lowY && y < highY + 1 && where.equals(world);
@@ -183,7 +195,7 @@ public final class Area {
 		return new Blocks();
 	}
 
-	private void checkSize() {
+	void checkSize() {
 		if (isWhole) throw new IllegalStateException("A whole world is too big for that. Take an area in it: area(corner, otherCorner).");
 	}
 
@@ -283,21 +295,27 @@ public final class Area {
 	/** A random place in it where a player can stand, for example to start a game. Null when there's no room. */
 	public Location randomSpot() {
 		checkSize();
+		return randomSpot(TRIES, Area::hasRoom);
+	}
+
+	/** @param fits looks at the block where the feet would be */
+	Location randomSpot(int tries, Predicate<Block> fits) {
 		int height = highY - lowY + 1;
-		for (int i = 0; i < TRIES; i++) {
+		for (int i = 0; i < tries; i++) {
 			int x = Script.random(lowX, highX);
 			int z = Script.random(lowZ, highZ);
 			int start = Script.random(0, height - 1);
 			// Down, so that a place in the air becomes the ground below it.
 			for (int down = 0; down < height; down++) {
 				int y = lowY + Math.floorMod(start - down, height);
-				if (hasRoom(world.getBlockAt(x, y, z))) return new Location(world, x + 0.5, y, z + 0.5);
+				if (fits.test(world.getBlockAt(x, y, z))) return new Location(world, x + 0.5, y, z + 0.5);
 			}
 		}
 		return null;
 	}
 
-	private static boolean hasRoom(Block feet) {
+	/** Whether a player can stand there, and nothing burns or hurts them. */
+	static boolean hasRoom(Block feet) {
 		Block ground = feet.getRelative(BlockFace.DOWN);
 		return isFree(feet) && ground.isSolid() && !UNSAFE.contains(ground.getType()) && isFree(feet.getRelative(BlockFace.UP));
 	}

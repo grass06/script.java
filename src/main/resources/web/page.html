@@ -1,0 +1,187 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+	@font-face {
+		font-family: Monocraft;
+		src: url("/script.java/monocraft.woff2") format("woff2");
+		ascent-override: 88.8889%;
+		descent-override: 11.1111%;
+		line-gap-override: 0%;
+	}
+
+	* {
+		box-sizing: border-box;
+	}
+
+	/* This font is only sharp at 18, 36 and 54 px. */
+	html {
+		color-scheme: dark;
+		accent-color: #4DCDA4;
+		scrollbar-gutter: stable;
+		scrollbar-color: #2E2E2E #0D0D0D;
+		text-size-adjust: none;
+		background: #0D0D0D;
+		color: #D4D4D4;
+		font: 18px/28px Monocraft, monospace;
+		font-variant-ligatures: none;
+	}
+
+	body {
+		margin: 0;
+		padding: 32px 16px 64px;
+	}
+
+	/* In the middle, but never at half a pixel. */
+	main {
+		max-width: 800px;
+		margin-left: max(0px, round(down, (100% - 800px) / 2, 1px));
+		overflow-wrap: anywhere;
+		animation: rise 350ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+	}
+
+	h1 {
+		margin: 0 0 24px;
+		color: #4DCDA4;
+		font-size: 36px;
+		font-weight: normal;
+		line-height: 48px;
+	}
+
+	h2 {
+		margin: 40px 0 16px;
+		color: #4DCDA4;
+		font-size: 18px;
+		font-weight: normal;
+		line-height: 28px;
+	}
+
+	p {
+		margin: 16px 0;
+	}
+
+	a {
+		color: #4DCDA4;
+		text-underline-offset: 4px;
+	}
+
+	.button, button, input, textarea, select {
+		display: inline-block;
+		max-width: 100%;
+		margin: 4px 8px 4px 0;
+		padding: 6px 16px;
+		border: 2px solid #2E2E2E;
+		border-radius: 0;
+		background: #181818;
+		color: inherit;
+		font: inherit;
+		text-decoration: none;
+		transition: background 200ms, border-color 200ms, scale 200ms;
+	}
+
+	input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="submit"]), textarea {
+		width: 480px;
+	}
+
+	/* As high as the others. */
+	select {
+		height: 44px;
+	}
+
+	textarea {
+		min-height: 128px;
+		vertical-align: top;
+	}
+
+	.button, button, [type="submit"] {
+		color: #4DCDA4;
+		cursor: pointer;
+	}
+
+	.button:hover, button:hover, [type="submit"]:hover {
+		border-color: #4DCDA4;
+		background: #1F2A26;
+	}
+
+	.button:active, button:active, [type="submit"]:active {
+		scale: 0.97;
+	}
+
+	:focus-visible {
+		outline: 2px solid #4DCDA4;
+		outline-offset: 2px;
+	}
+
+	table {
+		width: 100%;
+		margin: 16px 0;
+		border: 2px solid #2E2E2E;
+		border-spacing: 0;
+		background: #181818;
+	}
+
+	td {
+		padding: 8px 16px;
+	}
+
+	tr + tr td {
+		border-top: 2px solid #2E2E2E;
+	}
+
+	tr:hover {
+		background: #222222;
+	}
+
+	.number {
+		text-align: right;
+		white-space: nowrap;
+	}
+
+	img {
+		display: block;
+		max-width: 100%;
+		margin: 16px 0;
+	}
+
+	@keyframes rise {
+		from {
+			opacity: 0;
+			translate: 0 12px;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		* {
+			animation: none !important;
+			transition: none !important;
+		}
+	}
+</style>
+</head>
+<body>
+<main>
+{{content}}
+</main>
+<script>
+	// Shows what's new without loading everything again, also after the server was gone for a while.
+	const pause = {{refresh}};
+	const look = async () => {
+		try {
+			const answer = document.hidden ? null : await fetch(location.href);
+			if (answer?.ok) {
+				const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+				document.title = page.title;
+				document.querySelector("main").replaceChildren(...page.querySelector("main").childNodes);
+			}
+		} catch {
+			// It can be back the next time.
+		}
+		setTimeout(look, pause);
+	};
+	if (pause > 0) setTimeout(look, pause);
+</script>
+</body>
+</html>

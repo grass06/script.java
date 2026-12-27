@@ -168,4 +168,146 @@ class SettingsTextTest {
 			assertTrue(text.toString().endsWith("  z: new\n# About the end\nend: 5\n"), text.toString());
 		}
 	}
+
+	@Test
+	void valuesCanChange() {
+		SettingsText text = new SettingsText("""
+				# My own words \uD83D\uDE00
+				time:   21:30   # not the usual time
+				name: 'It''s me'
+				open:   Yes
+				empty:
+				prize: { item: CAKE, amount: 3 }
+				messages:
+				    # When it starts
+				    start: |
+				      two
+				      lines
+
+				    # The last one
+				    stop: Bye
+				worlds:
+				- world
+				- world_nether
+				# How many
+				goal: 10""");
+		assertTrue(text.set("time", "20:00"));
+		assertTrue(text.set("name", "<red>Steve: \"the\" #1"));
+		assertTrue(text.set("open", false));
+		assertTrue(text.set("empty", 5));
+		assertTrue(text.set("prize.item", "CAKE, 2"));
+		assertTrue(text.set("messages.start", "one"));
+		assertTrue(text.set("messages.stop", "two\nlines"));
+		assertTrue(text.set("worlds", List.of("a", "b", "c: d")));
+		assertTrue(text.set("goal", 2.5));
+		assertTrue(text.set("new", "yes"));
+		assertEquals("""
+				# My own words \uD83D\uDE00
+				time:   '20:00'   # not the usual time
+				name: '<red>Steve: "the" #1'
+				open:   false
+				empty: 5
+				prize: { item: 'CAKE, 2', amount: 3 }
+				messages:
+				    # When it starts
+				    start: one
+
+				    # The last one
+				    stop: |-
+				      two
+				      lines
+				worlds:
+				- a
+				- b
+				- 'c: d'
+				# How many
+				goal: 2.5
+
+				new: 'yes'
+				""", text.toString());
+		assertEquals("CAKE, 2", text.get("prize.item"));
+		assertTrue(text.set("worlds", List.of()));
+		assertEquals(List.of(), text.get("worlds"));
+		assertTrue(text.set("messages.stop", ""));
+		assertEquals("", text.get("messages.stop"));
+		assertEquals("3", text.get("prize.amount"));
+	}
+
+	@Test
+	void listsCanChange() {
+		SettingsText text = new SettingsText("""
+				# On one line
+				names: [ Al, Bo ]   # all of them
+				none: []  # yet
+				one: world # the main one
+
+				worlds: # where it is
+				    # Only these
+				    - world
+				    - world_nether
+
+				    # Not the end
+				more: 1""");
+		assertTrue(text.set("names", List.of("Al", "Bo, Cy", "yes")));
+		assertTrue(text.set("none", List.of(1, 2)));
+		assertTrue(text.set("one", List.of("world", "other")));
+		assertTrue(text.set("worlds", List.of("world", "two\nlines")));
+		assertEquals("""
+				# On one line
+				names: [Al, 'Bo, Cy', 'yes']   # all of them
+				none:  # yet
+				- 1
+				- 2
+				one: # the main one
+				- world
+				- other
+
+				worlds: # where it is
+				    # Only these
+				    - world
+				    - |-
+				      two
+				      lines
+
+				    # Not the end
+				more: 1""", text.toString());
+		assertTrue(text.set("names", List.of()));
+		assertTrue(text.set("one", "world"));
+		assertTrue(text.set("worlds", List.of()));
+		assertEquals("""
+				# On one line
+				names: []   # all of them
+				none:  # yet
+				- 1
+				- 2
+				one: world # the main one
+
+				worlds: [] # where it is
+
+				    # Not the end
+				more: 1""", text.toString());
+	}
+
+	@Test
+	void whatDoesntFitStaysTheSame() {
+		String before = "prize: { item: CAKE, amount: 3 }\r\ngoal: 1\r\nsame: &it 5\r\nother: *it\r\n? odd\r\n: 1\r\n";
+		SettingsText text = new SettingsText(before);
+		assertFalse(text.set("goal.more", 1));
+		assertFalse(text.set("same", 6));
+		assertFalse(text.set("other", 6));
+		assertFalse(text.set("odd", List.of("a", "b")));
+		assertEquals(before, text.toString());
+		assertTrue(text.set("odd", 2));
+		assertTrue(text.set("goal", List.of("a", "b")));
+		assertTrue(text.set("prize.amount", "two\nlines"));
+		assertTrue(text.set("prize.item", List.of("a", "b")));
+		assertEquals("prize: { item: [a, b], amount: \"two\\nlines\" }\r\ngoal:\r\n- a\r\n- b\r\nsame: &it 5\r\nother: *it\r\n? odd\r\n: 2\r\n", text.toString());
+	}
+
+	@Test
+	void newOnesGetAComment() {
+		SettingsText text = new SettingsText("goal: 1\nmessages:\n  start: Go\n");
+		assertTrue(text.set("messages.stop", "Bye", "When it stops"));
+		assertEquals("goal: 1\nmessages:\n  start: Go\n  # When it stops\n  stop: Bye\n", text.toString());
+	}
 }

@@ -68,6 +68,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.command.UnknownCommandEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.help.HelpTopic;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -89,6 +90,7 @@ final class BukkitPlatform implements Platform {
 	private static final int SMALL_BIOMES = 5136;
 	/** How servers talk to the proxy that players came through. In Minecraft it's bungeecord:main, and Velocity knows it too. */
 	private static final String PROXY = "BungeeCord";
+	private static final NamespacedKey WHEREABOUTS = new NamespacedKey(Marks.NAMESPACE, "whereabouts");
 	private static final List<EquipmentSlot> PLAYER_SLOTS = List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.HEAD,
 			EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET);
 	private static final Task NOT_STARTED = new Task() {
@@ -148,6 +150,7 @@ final class BukkitPlatform implements Platform {
 	/** What players looked like before scripts changed it. */
 	private final Map<Player, Optional<ProfileProperty>> ownSkins = new WeakHashMap<>();
 	private final ServerBoard serverBoard = new ServerBoard();
+	private final Websites websites = new Websites(this);
 	/** They stay for a while, because the next ones often come soon. */
 	private final Executor besideThreads = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
 			BukkitPlatform::newBesideThread);
@@ -379,6 +382,16 @@ final class BukkitPlatform implements Platform {
 	}
 
 	@Override
+	public String apiVersion() {
+		return Bukkit.getBukkitVersion();
+	}
+
+	@Override
+	public String ownVersion() {
+		return plugin.getPluginMeta().getVersion();
+	}
+
+	@Override
 	public long startMillis() {
 		return ManagementFactory.getRuntimeMXBean().getStartTime();
 	}
@@ -419,6 +432,11 @@ final class BukkitPlatform implements Platform {
 	}
 
 	@Override
+	public Websites websites() {
+		return websites;
+	}
+
+	@Override
 	public void showForm(Player player, Form form) {
 		BukkitForms.show(player, form);
 	}
@@ -445,8 +463,8 @@ final class BukkitPlatform implements Platform {
 	}
 
 	@Override
-	public <E extends LivingEntity> E spawnMob(Location place, Class<E> type, Consumer<? super E> prepare) {
-		return place.getWorld().spawn(place, type, true, mob -> {
+	public <E extends LivingEntity> E spawnMob(Location place, Class<E> type, SpawnReason reason, Consumer<? super E> prepare) {
+		return place.getWorld().spawn(place, type, reason, true, mob -> {
 			// Some spiders have a rider.
 			mob.getPassengers().forEach(Entity::remove);
 			if (mob.getVehicle() != null) mob.getVehicle().remove();
@@ -614,6 +632,22 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public void giveBack(Player player) {
 		PlayerThings.giveBack(player);
+	}
+
+	@Override
+	public Camera camera(Player player, Location place) {
+		return new BukkitCamera(plugin, player, place, Cutscene.BEHIND);
+	}
+
+	@Override
+	public Whereabouts whereabouts(Player player) {
+		return ThingVariables.of(player, WHEREABOUTS).get("before", Whereabouts.class);
+	}
+
+	@Override
+	public void keepWhereabouts(Player player, Whereabouts before) {
+		if (before == null) player.getPersistentDataContainer().remove(WHEREABOUTS);
+		else ThingVariables.of(player, WHEREABOUTS).set("before", before);
 	}
 
 	private static ProfileProperty skinOf(PlayerProfile profile) {

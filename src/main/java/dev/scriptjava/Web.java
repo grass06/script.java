@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.channels.UnresolvedAddressException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -60,16 +61,31 @@ final class Web {
 	/** @throws WebException also when the website answers with an error */
 	static String text(HttpRequest request) throws InterruptedException {
 		HttpResponse<String> answer = send(request);
-		int status = answer.statusCode();
-		if (status >= 400) {
-			throw new WebException(request.uri().getHost() + " answers with error " + status + ": " + reason(status, answer.body()), status);
-		}
+		check(answer, answer.body());
 		return answer.body();
 	}
 
+	/** Like the other one, for files that aren't text. */
+	static byte[] bytes(HttpRequest request) throws InterruptedException {
+		HttpResponse<byte[]> answer = send(request, BodyHandlers.ofByteArray());
+		check(answer, new String(answer.body(), StandardCharsets.UTF_8));
+		return answer.body();
+	}
+
+	private static void check(HttpResponse<?> answer, String text) {
+		int status = answer.statusCode();
+		if (status >= 400) {
+			throw new WebException(answer.request().uri().getHost() + " answers with error " + status + ": " + reason(status, text), status);
+		}
+	}
+
 	static HttpResponse<String> send(HttpRequest request) throws InterruptedException {
+		return send(request, BodyHandlers.ofString());
+	}
+
+	private static <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> reader) throws InterruptedException {
 		String host = request.uri().getHost();
-		CompletableFuture<HttpResponse<String>> answer = Tools.CLIENT.sendAsync(request, BodyHandlers.limiting(BodyHandlers.ofString(), MOST_BYTES));
+		CompletableFuture<HttpResponse<T>> answer = Tools.CLIENT.sendAsync(request, BodyHandlers.limiting(reader, MOST_BYTES));
 		try {
 			return answer.get(SECONDS, TimeUnit.SECONDS);
 		} catch (TimeoutException e) {
@@ -121,16 +137,20 @@ final class Web {
 		}
 	}
 
-	/** Turns JSON into what the script wants, like a record. */
+	/**
+	 * Turns JSON into what the script wants, like a record.
+	 *
+	 * @param holder what the JSON is, for errors, like "The answer of example.com"
+	 */
 	@SuppressWarnings("unchecked")
-	static <T> T read(String answer, Class<T> type, String host) {
-		if (type == String.class) return (T) answer;
+	static <T> T read(String text, Class<T> type, String holder) {
+		if (type == String.class) return (T) text;
 		Object value;
 		try {
-			value = Tools.JSON.fromJson(answer, Object.class);
+			value = Tools.JSON.fromJson(text, Object.class);
 		} catch (JsonParseException e) {
-			throw new WebException("The answer of " + host + " isn't JSON. It starts with " + start(answer.strip().lines().findFirst().orElse("nothing")), 0);
+			throw new WebException(holder + " isn't JSON. It starts with " + start(text.strip().lines().findFirst().orElse("nothing")), 0);
 		}
-		return (T) TypedValue.ofAnswer(host).to(type, value);
+		return (T) TypedValue.ofJson(holder).to(type, value);
 	}
 }

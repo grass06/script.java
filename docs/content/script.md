@@ -114,6 +114,8 @@ rewards:
   amount: 1
 ```
 
+In the game `/script settings rewards` opens a window where you can fill them in. The same people can use it as [`/script edit`](start.md#edit-scripts-in-the-game). Records, maps, places and items are only in the file.
+
 - A setting can be a number, text, `true` or `false`, an enum like `Material`, a `record`, a sound, a place, an item, or a list or map of those.
 - Whole numbers stay whole. When `0.5` has to be possible too, write `1.0` in the script and not `1`.
 - `ticks` turns a time like `30s`, `5m` or `1h30m` into ticks.
@@ -256,7 +258,7 @@ The classes from these packages are there without an `import` line:
 - `java.util.stream`
 - `dev.scriptjava`
 
-And these single classes: `org.bukkit.block.data.BlockData`, `org.bukkit.event.player.PlayerRecipeBookClickEvent`, `org.bukkit.inventory.meta.Damageable`, `org.bukkit.util.Vector`, `net.kyori.adventure.bossbar.BossBar`, `java.awt.Font`, `java.awt.Graphics2D`, `java.awt.image.BufferedImage`, `java.util.Comparator` and `java.util.function.Consumer`.
+And these single classes: `org.bukkit.block.data.BlockData`, `org.bukkit.event.player.PlayerRecipeBookClickEvent`, `org.bukkit.inventory.meta.Damageable`, `org.bukkit.util.Vector`, `net.kyori.adventure.bossbar.BossBar`, `io.papermc.paper.advancement.AdvancementDisplay`, `java.awt.Font`, `java.awt.Graphics2D`, `java.awt.image.BufferedImage`, `java.util.Comparator` and `java.util.function.Consumer`.
 
 What a script has by itself, like `send` and `vars`, also works in other classes, because of `import static dev.scriptjava.Script.*`.
 

@@ -99,7 +99,8 @@ final class Areas {
 
 	private void look() {
 		List<Area> areas = List.copyOf(watched);
-		List<Player> players = platform.players();
+		// Where the camera of a cutscene goes doesn't count.
+		List<Player> players = platform.players().stream().filter(player -> !Cutscene.isIn(player)).toList();
 		if (!restricted.isEmpty()) players.forEach(this::sendBack);
 		// Out goes first, so that what the next area does to a player stays.
 		for (Area area : areas) players.forEach(area::lookWhoLeft);

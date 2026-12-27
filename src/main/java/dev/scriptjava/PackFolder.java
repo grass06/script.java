@@ -40,7 +40,7 @@ final class PackFolder {
 
 	private static final String PLACE = "the folder plugins/script.java/pack";
 	/** The console says it when something is wrong with one of these. Other files can be in the folder too. */
-	private static final Set<String> USED = Set.of("png", "jpg", "jpeg", "gif", "bmp", "ogg", "json", "mp3", "wav", "flac", "m4a", "bbmodel");
+	static final Set<String> USED = Set.of("png", "jpg", "jpeg", "gif", "bmp", "ogg", "json", "mp3", "wav", "flac", "m4a", "bbmodel");
 	private static final String ABOUT = "pack.mcmeta";
 	/** Players hold these like a sword. */
 	private static final Pattern TOOLS = Pattern.compile(
@@ -176,7 +176,7 @@ final class PackFolder {
 		return name.equals(ABOUT) || name.equals("pack.png") || name.contains("/") && folders.contains(name.substring(0, name.indexOf('/')));
 	}
 
-	private static String ending(String name) {
+	static String ending(String name) {
 		return name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
 	}
 

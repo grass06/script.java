@@ -4,8 +4,11 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
@@ -26,6 +29,17 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 	}
 
 	private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+	/** What files of each kind start with, and a dot is any byte. */
+	private static final Map<String, Pattern> STARTS = Map.of(
+			"png", start("\u0089PNG"),
+			"jpg", start("\u00FF\u00D8\u00FF"),
+			"gif", start("GIF8"),
+			"bmp", start("BM....\0\0"),
+			"webp", start("RIFF....WEBP"),
+			"ogg", start("OggS"),
+			"wav", start("RIFF....WAVE"),
+			"mp3", start("ID3|\u00FF[\u00F2\u00F3\u00FA\u00FB]"));
+	private static final int LONGEST_START = 12;
 	/** Where a PNG file says how big it is. */
 	private static final int PNG_WIDTH = 16;
 	private static final int PNG_HEIGHT = 20;
@@ -47,6 +61,16 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 			default -> throw new IllegalArgumentException(name + " isn't something that Minecraft can use."
 					+ " It takes pictures (PNG), sounds (OGG) and models from Blockbench (JSON).");
 		};
+	}
+
+	private static Pattern start(String bytes) {
+		return Pattern.compile(bytes, Pattern.DOTALL);
+	}
+
+	/** The ending that a picture or a sound should have, like "png". Null when it's something else. */
+	static String ending(byte[] content) {
+		String start = new String(content, 0, Math.min(content.length, LONGEST_START), StandardCharsets.ISO_8859_1);
+		return STARTS.entrySet().stream().filter(kind -> kind.getValue().matcher(start).lookingAt()).map(Map.Entry::getKey).findFirst().orElse(null);
 	}
 
 	private static PackFile picture(String name, String key, byte[] content) {

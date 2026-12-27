@@ -1,7 +1,10 @@
 package dev.scriptjava;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.papermc.paper.advancement.AdvancementDisplay;
+import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.bossbar.BossBar;
@@ -51,6 +54,47 @@ class ScreenTest extends RunningScriptTest {
 				steve.shown);
 		assertEquals(List.of("sound entity.player.levelup 1.0 1.0 from Alex"), alex.shown);
 		assertEquals(List.of("minecraft:block.anvil.land 1.0 1.0 at 1 2 3", "minecraft:block.anvil.land 3.0 0.5 at 1 2 3"), world.sounds);
+	}
+
+	@Test
+	void toasts() throws Throwable {
+		List<String> sent = new ArrayList<>();
+		Toasts.current = new Toasts((to, icon, text, frame) -> sent.add(to.getName() + " " + icon + " " + FakeSender.plain(text) + " " + frame), heard::add);
+		start(script -> {
+			script.placeholder("me", one -> one.getName());
+			Script.toast(Audience.audience(player, alex.player(), FakeSender.console().sender()), new FakeItem("diamond"), "<gold>Hi %script_me%");
+			Script.toast(player, new FakeItem("star"), "Won", AdvancementDisplay.Frame.CHALLENGE);
+		});
+		assertEquals(List.of("Steve diamond Hi Steve TASK", "Alex diamond Hi Alex TASK", "Steve star Won CHALLENGE"), sent);
+		assertEquals(List.of(), steve.shown);
+		assertEquals(List.of(), heard);
+	}
+
+	@Test
+	void withoutToastsItsTextIsAboveTheHotbar() throws Throwable {
+		Toasts.current = new Toasts((_, _, _, _) -> {
+			throw new ClassNotFoundException("net.minecraft.Gone");
+		}, heard::add);
+		start(_ -> {
+			Script.toast(player, new FakeItem("diamond"), "<gold>One");
+			Script.toast(player, new FakeItem("diamond"), "Two");
+		});
+		assertEquals(List.of("action bar One", "action bar Two"), steve.shown);
+		assertEquals(List.of("toast doesn't work on this server, so the text comes above the hotbar instead: java.lang.ClassNotFoundException: net.minecraft.Gone"), heard);
+	}
+
+	@Test
+	void aToastNeedsAPicture() {
+		Toasts.current = new Toasts((_, _, _, _) -> heard.add("sent"), heard::add);
+		FakeItem air = new FakeItem("air") {
+			@Override
+			public boolean isEmpty() {
+				return true;
+			}
+		};
+		assertEquals("A toast needs an item as its picture, and air isn't one.",
+				assertThrows(IllegalArgumentException.class, () -> Script.toast(player, air, "Hi")).getMessage());
+		assertEquals(List.of(), heard);
 	}
 
 	@Test

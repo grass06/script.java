@@ -69,6 +69,10 @@ final class FakeSender implements InvocationHandler {
 	boolean op;
 	Location place = new Location(null, 0, 64, 0);
 	GameMode mode = GameMode.SURVIVAL;
+	boolean canFly;
+	boolean flies;
+	/** Who this one looks through. */
+	Entity target;
 	int food = 20;
 	/** What this one holds, and what's in the other hand. */
 	ItemStack hand;
@@ -206,6 +210,34 @@ final class FakeSender implements InvocationHandler {
 			}
 			case "setGameMode" -> {
 				mode = (GameMode) args[0];
+				return null;
+			}
+			case "getSpectatorTarget" -> {
+				return target;
+			}
+			case "setSpectatorTarget" -> {
+				if (mode != GameMode.SPECTATOR) throw new IllegalArgumentException("Player must be in spectator mode");
+				target = (Entity) args[0];
+				return null;
+			}
+			case "getAllowFlight" -> {
+				return canFly;
+			}
+			case "setAllowFlight" -> {
+				canFly = (boolean) args[0];
+				return null;
+			}
+			case "isFlying" -> {
+				return flies;
+			}
+			case "setFlying" -> {
+				flies = (boolean) args[0];
+				return null;
+			}
+			case "leaveVehicle", "eject" -> {
+				return false;
+			}
+			case "setFallDistance", "setVelocity" -> {
 				return null;
 			}
 			case "openInventory" -> {

@@ -127,6 +127,60 @@ playerCommand("rest", (player, args) -> steps(player, () -> {
 
 One step to the side is fine, more than that isn't. What players read there is in [`texts.yml`](start.md#your-own-language).
 
+## cutscene
+
+<!-- search: camera view fly path film movie intro cinematic trailer spectator spectate look around show places tour animation -->
+
+`cutscene` lets a player's view fly along places, like in a film. Afterwards they're back where they were. This one flies around a statue for 10 seconds:
+
+```java
+playerCommand("statue", (player, args) -> {
+	Location statue = new Location(world("world"), 100, 80, -20);
+	cutscene(player, seconds(10), circle(statue, 12, 20))
+			.lookAt(statue)
+			.canSkip()
+			.onEnd(() -> send(player, "<gold>He built this town a long time ago."));
+	actionBar(player, "<gray>Press <key:key.sneak> to skip this");
+});
+```
+
+With `canSkip` players can end it by sneaking. `onEnd` runs when it's over and they're back.
+
+Without `lookAt`, the camera looks the same way as the places do. So stand somewhere, look at something nice and save that place:
+
+```java
+playerCommand("film", "add", (player, args) -> {
+	List<Location> places = vars.getList("film", Location.class);
+	places.add(player.getLocation());
+	vars.set("film", places);
+	send(player, "<green>The film has " + places.size() + " places now.");
+}).permission("my.film");
+
+playerCommand("film", (player, args) -> {
+	List<Location> places = vars.getList("film", Location.class);
+	if (places.isEmpty()) send(player, "<red>Use /film add first.");
+	else cutscene(player, seconds(3) * places.size(), places);
+});
+```
+
+The camera has the same speed all the time and goes smoothly around corners. For text in it, use [steps](time.md#steps):
+
+```java
+on(PlayerJoinEvent.class, event -> {
+	Player player = event.getPlayer();
+	List<Location> places = vars.getList("film", Location.class);
+	if (player.hasPlayedBefore() || places.isEmpty()) return;
+	steps(player, () -> {
+		cutscene(player, seconds(10), places);
+		title(player, "<gold>Welcome!", "<gray>This is our town", seconds(4));
+		pause(seconds(5));
+		title(player, "", "<gray>and that's your new home", seconds(4));
+	});
+});
+```
+
+Meanwhile nobody can hurt the player, and others don't see them. When someone teleports them, it's over and they stay there. All places have to be in the same world.
+
 ## permissions
 
 <!-- search: permission rank group perk luckperms operator op allow deny give take haspermission addattachment -->

@@ -18,7 +18,10 @@ import org.bukkit.entity.Player;
 /** Turns forms into Minecraft's own dialogs. */
 final class BukkitForms {
 	private static final int COLUMNS = 2;
-	/** In pixels, for text with more than one line. */
+	/** In pixels. */
+	private static final int WIDTH = 200;
+	private static final int WIDE = 300;
+	/** For text with more than one line. */
 	private static final int HEIGHT = 80;
 	/** With the usual settings, a game never has less room than this. */
 	private static final int CODE_WIDTH = 400;
@@ -32,10 +35,11 @@ final class BukkitForms {
 	static void show(Player player, Form form) {
 		List<ActionButton> buttons = form.buttons.stream().map(button -> ActionButton.builder(Script.textFor(player, button.text()))
 				.action(DialogAction.customClick((sent, _) -> form.clicked(player, button, sent), ONCE)).build()).toList();
+		int width = form.isWide ? WIDE : WIDTH;
 		player.showDialog(Dialog.create(dialog -> dialog.empty()
 				.base(DialogBase.builder(Script.textFor(player, form.title))
-						.body(form.lines.stream().map(line -> DialogBody.plainMessage(Script.textFor(player, line))).toList())
-						.inputs(form.fields.stream().map(field -> input(field, Script.textFor(player, field.label()))).toList())
+						.body(form.lines.stream().map(line -> DialogBody.plainMessage(Script.textFor(player, line), width)).toList())
+						.inputs(form.fields.stream().map(field -> input(field, Script.textFor(player, field.label()), width)).toList())
 						.build())
 				// Other types than this one press a button when someone uses Escape.
 				.type(form.escapePressesLast ? DialogType.confirmation(buttons.getFirst(), buttons.getLast())
@@ -61,15 +65,19 @@ final class BukkitForms {
 				.type(DialogType.multiAction(buttons.subList(0, buttons.size() - 1), buttons.getLast(), CODE_COLUMNS))));
 	}
 
-	private static DialogInput input(Form.Field field, Component label) {
+	private static DialogInput input(Form.Field field, Component label, int width) {
 		return switch (field) {
-			case Form.Text text -> DialogInput.text(text.name(), label).initial(text.start()).maxLength(text.most())
+			case Form.Text text -> DialogInput.text(text.name(), label).width(width).initial(text.start()).maxLength(text.most())
 					.multiline(text.isLong() ? MultilineOptions.create(null, HEIGHT) : null).build();
 			case Form.Checkbox checkbox -> DialogInput.bool(checkbox.name(), label).initial(checkbox.start()).build();
-			case Form.Slider slider -> DialogInput.numberRange(slider.name(), label, slider.lowest(), slider.highest())
+			case Form.Slider slider -> DialogInput.numberRange(slider.name(), label, slider.lowest(), slider.highest()).width(width)
 					.step(1f).initial((float) slider.start()).build();
-			case Form.Choice choice -> DialogInput.singleOption(choice.name(), label, IntStream.range(0, choice.options().size())
-					.mapToObj(i -> OptionEntry.create(choice.answers().get(i), Script.text(choice.options().get(i)), i == 0)).toList()).build();
+			case Form.Choice choice -> {
+				List<String> answers = choice.answers();
+				yield DialogInput.singleOption(choice.name(), label, IntStream.range(0, answers.size())
+						.mapToObj(i -> OptionEntry.create(answers.get(i), Script.text(choice.options().get(i)), answers.get(i).equals(choice.start())))
+						.toList()).width(width).build();
+			}
 		};
 	}
 }

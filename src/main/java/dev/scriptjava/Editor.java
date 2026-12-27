@@ -1,5 +1,6 @@
 package dev.scriptjava;
 
+import dev.scriptjava.ScriptSettings.Asked;
 import dev.scriptjava.internal.SettingsText;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +13,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.SequencedMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -25,8 +27,11 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.yaml.snakeyaml.error.YAMLException;
 
-/** What /script edit does: it shows a script in a window in the game, and loads it again when someone saves it there. */
-final class Editor {
+/**
+ * What /script edit does: it shows a script in a window in the game, and loads it again when someone saves it there. For
+ * /script settings the window has something to fill in for each setting.
+ */
+final class Editor implements Form.Owner {
 	/** What isn't about one script. */
 	static final List<String> OTHER_FILES = List.of("config.yml", "texts.yml");
 	private static final Pattern NAME_AND_LINE = Pattern.compile("(.+) (\\d{1,9})");
@@ -52,11 +57,8 @@ final class Editor {
 
 	/** @param typed the name of a script or another file, and maybe the number of a line after it */
 	void open(String typed, CommandSender who) {
-		if (!mayChange.test(who)) return;
-		if (!(who instanceof Player player)) {
-			send(who, NamedTextColor.RED, "Only players have a window for that. The files are in plugins/script.java.");
-			return;
-		}
+		Player player = playerWhoMay(who);
+		if (player == null) return;
 		Matcher parts = NAME_AND_LINE.matcher(typed);
 		boolean hasLine = parts.matches();
 		String name = hasLine ? parts.group(1) : typed;
@@ -65,24 +67,115 @@ final class Editor {
 		if (file != null) open(file, hasLine ? Integer.parseInt(parts.group(2)) : 0, player);
 	}
 
-	private void open(Editable file, int line, Player player) {
-		String code;
+	/** Null for someone who can't, after they heard why. */
+	private Player playerWhoMay(CommandSender who) {
+		if (!mayChange.test(who)) return null;
+		if (who instanceof Player player) return player;
+		send(who, NamedTextColor.RED, "Only players have a window for that. The files are in plugins/script.java.");
+		return null;
+	}
+
+	/** Null when that doesn't work, after they heard why. */
+	private String read(Editable file, Player player) {
 		try {
-			code = Files.readString(file.path());
+			return Files.readString(file.path());
 		} catch (NoSuchFileException e) {
 			send(player, NamedTextColor.RED, file.fileName() + " is gone.");
-			platform.closeForm(player);
-			return;
 		} catch (IOException e) {
 			send(player, NamedTextColor.RED, "Can't read " + file.fileName() + ": " + Variables.reason(e));
-			platform.closeForm(player);
-			return;
 		}
+		platform.closeForm(player);
+		return null;
+	}
+
+	private void open(Editable file, int line, Player player) {
+		String code = read(file, player);
+		if (code == null) return;
 		String problem = problem(file);
 		Visit visit = new Visit(player, file, code);
 		visit.text.show(line > 0 || problem == null ? line : file.lineIn(problem));
 		if (problem != null) visit.above = List.of(Component.text(problem, NamedTextColor.RED));
 		visit.show();
+	}
+
+	/** @param typed the name of a script. When nobody knows what its settings can be, they only see the file */
+	void openSettings(String typed, CommandSender who) {
+		Player player = playerWhoMay(who);
+		ScriptStatus script = player == null ? null : scripts.status(typed, who);
+		if (script == null) return;
+		ScriptRuntime running = scripts.runtime(script.name());
+		Map<String, Asked> asked = running == null ? Map.of() : running.settings().asked();
+		Editable file = scripts.settingsOf(script.name());
+		if (!asked.isEmpty()) {
+			withSettings(file, player, inFile -> showSettings(script.name(), file, new SettingsFields(asked, inFile, file.fileName()), null, null, player));
+		} else if (scripts.hasSettings(script.name())) {
+			open(file, 0, player);
+		} else {
+			send(player, NamedTextColor.RED, script.name() + (running == null ? " isn't running, and it has no settings yet."
+					: " has no settings. A script makes one with setting(\"name\", 5)."));
+		}
+	}
+
+	/** Goes on with what's in the file. When nobody can read that, they see why. */
+	private void withSettings(Editable file, Player player, Consumer<SettingsText> next) {
+		String code = Files.exists(file.path()) ? read(file, player) : "";
+		if (code == null) return;
+		SettingsText settings;
+		try {
+			settings = new SettingsText(code);
+		} catch (YAMLException e) {
+			new Visit(player, file, code).show("It can't be read: ", e);
+			return;
+		}
+		next.accept(settings);
+	}
+
+	/**
+	 * @param mistake what's wrong with what they typed, or null
+	 * @param typed what they typed until now, or null
+	 */
+	private void showSettings(String script, Editable file, SettingsFields fields, String mistake, Answers typed, Player player) {
+		Form form = new Form(this, "Settings of " + Script.escape(script));
+		form.isWide = true;
+		if (mistake != null) form.line("<red>" + Script.escape(mistake));
+		fields.addTo(form, typed);
+		form.button("Save", (_, answers) -> withSettings(file, player, inFile -> {
+			String before = inFile.toString();
+			String wrong = fields.change(inFile, answers);
+			if (wrong != null) {
+				showSettings(script, file, fields, wrong, answers, player);
+			} else if (inFile.toString().equals(before)) {
+				send(player, NamedTextColor.GRAY, "Nothing changed.");
+			} else {
+				Visit visit = new Visit(player, file, before);
+				visit.text.replace(inFile.toString());
+				visit.save(before);
+			}
+		}));
+		form.button("Open the file", (_, answers) -> withSettings(file, player, inFile -> {
+			Visit visit = new Visit(player, file, inFile.toString());
+			fields.change(inFile, answers);
+			visit.text.replace(inFile.toString());
+			visit.show();
+		}));
+		form.button("Close", _ -> {});
+		form.open(player);
+	}
+
+	@Override
+	public void showForm(Player player, Form form) {
+		platform.showForm(player, form);
+	}
+
+	@Override
+	public void formDone(Player player, TaskCallback code) {
+		platform.runSync(() -> {
+			try {
+				code.run();
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
 	}
 
 	/** What's wrong in this file since the script was loaded for the last time, or null. */
@@ -191,7 +284,7 @@ final class Editor {
 				try {
 					new SettingsText(code);
 				} catch (YAMLException e) {
-					notSaved(e);
+					show("It isn't saved: ", e);
 					return;
 				}
 			}
@@ -201,7 +294,7 @@ final class Editor {
 					Files.writeString(file.path(), code);
 				}
 			} catch (IOException e) {
-				notSaved(e);
+				show("It isn't saved: ", e);
 				return;
 			}
 			if (file.script() != null) {
@@ -220,9 +313,10 @@ final class Editor {
 			platform.closeForm(player);
 		}
 
-		private void notSaved(Exception why) {
+		/** The same with what's wrong above it, and it goes to that line. */
+		private void show(String problem, Exception why) {
 			String reason = Variables.reason(why);
-			above = List.of(Component.text("It isn't saved: " + reason, NamedTextColor.RED));
+			above = List.of(Component.text(problem + reason, NamedTextColor.RED));
 			Matcher line = Pattern.compile("line (\\d+):.*", Pattern.DOTALL).matcher(reason);
 			if (line.matches()) text.show(Integer.parseInt(line.group(1)));
 			show();

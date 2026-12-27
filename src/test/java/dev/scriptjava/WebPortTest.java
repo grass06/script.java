@@ -23,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,31 @@ class WebPortTest {
 	}
 
 	@Test
+	void aDownloadCanTakeAWhileButNotForever() {
+		EmbeddedChannel channel = connection();
+		channel.freezeTime();
+		send(channel, "GET /later HTTP/1.1\r\n\r\n");
+		channel.advanceTimeBy(9, TimeUnit.MINUTES);
+		channel.runScheduledPendingTasks();
+		assertTrue(channel.isOpen());
+		channel.advanceTimeBy(2, TimeUnit.MINUTES);
+		channel.runScheduledPendingTasks();
+		assertFalse(channel.isOpen());
+	}
+
+	/** Some programs send the next request before they have the first answer. They ask again when the door is closed. */
+	@Test
+	void onlyTheFirstRequestGetsAnAnswer() {
+		EmbeddedChannel channel = connection();
+		send(channel, "GET /later HTTP/1.1\r\n\r\nGET /other HTTP/1.1\r\n\r\n");
+		assertEquals(List.of("GET /later "), asked);
+		assertEquals("", received(channel));
+		later.accept(WebPort.Answer.text(200, "At last"));
+		assertTrue(received(channel).endsWith("At last"));
+		assertFalse(channel.isOpen());
+	}
+
+	@Test
 	void gamesGoOnToTheGame() {
 		EmbeddedChannel channel = connection();
 		// It begins with a G when the address is long enough.
@@ -100,7 +126,7 @@ class WebPortTest {
 		assertEquals(List.of(), asked);
 		send(channel, "\r\n");
 		assertEquals(List.of("GET /pack.zip "), asked);
-		assertEquals("HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: 5\r\nconnection: close\r\n\r\nHello", received(channel));
+		assertEquals("HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: 5\r\nx-content-type-options: nosniff\r\nconnection: close\r\n\r\nHello", received(channel));
 		assertFalse(channel.isOpen());
 		assertEquals(List.of("closed"), game);
 	}
@@ -124,7 +150,7 @@ class WebPortTest {
 		assertEquals(List.of("POST /form a=b&c"), asked);
 		EmbeddedChannel head = connection();
 		send(head, "HEAD / HTTP/1.1\r\n\r\n");
-		assertTrue(received(head).endsWith("content-length: 5\r\nconnection: close\r\n\r\n"));
+		assertTrue(received(head).endsWith("content-length: 5\r\nx-content-type-options: nosniff\r\nconnection: close\r\n\r\n"));
 	}
 
 	@Test

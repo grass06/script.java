@@ -26,7 +26,7 @@ import org.bukkit.inventory.ItemStack;
 
 /** The /script command. */
 final class AdminCommand implements TabExecutor {
-	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "copy", "events", "item", "enchant", "mob", "run", "save");
+	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "copy", "events", "item", "enchant", "mob", "run", "save");
 	/** So many things show in /script info. */
 	private static final int MOST_USES = 8;
 	private static final int MOST_SCRIPTS = 20;
@@ -39,6 +39,7 @@ final class AdminCommand implements TabExecutor {
 	private final EventsCommand events;
 	private final GetCommand get;
 	private final Editor editor;
+	private final IdeProject project;
 
 	/** @param folder where everything of script.java is */
 	AdminCommand(ScriptManager scripts, Platform platform, Settings settings, Consumer<CommandSender> saveVariables, Path folder) {
@@ -48,8 +49,9 @@ final class AdminCommand implements TabExecutor {
 		this.saveVariables = saveVariables;
 		copy = new CopyCommand(platform);
 		events = new EventsCommand(platform);
-		get = new GetCommand(scripts, platform);
+		get = new GetCommand(scripts, platform, folder);
 		editor = new Editor(scripts, platform, settings, folder, this::checkCanRunCode);
+		project = new IdeProject(folder, platform, settings);
 	}
 
 	@Override
@@ -91,6 +93,11 @@ final class AdminCommand implements TabExecutor {
 				if (rest.isEmpty()) askForScript(sender, "Use /script edit <script>.");
 				else editor.open(rest, sender);
 			}
+			case "settings" -> {
+				if (rest.isEmpty()) askForScript(sender, "Use /script settings <script>.");
+				else editor.openSettings(rest, sender);
+			}
+			case "project" -> project.run(sender);
 			case "copy" -> copy.run(rest.toLowerCase(Locale.ROOT), sender);
 			case "events" -> events.run(sender);
 			case "item" -> giveItem(sender, args);
@@ -125,12 +132,12 @@ final class AdminCommand implements TabExecutor {
 
 	private void create(String name, UnaryOperator<String> code, UnaryOperator<String> done, CommandSender sender) {
 		ScriptFile file = scripts.create(name, code, done, sender);
-		if (file != null) offerToChange("code", file.name(), sender);
+		if (file != null) offerToChange("code", "/script edit " + file.name(), sender);
 	}
 
-	private void offerToChange(String what, String file, CommandSender sender) {
+	private void offerToChange(String what, String command, CommandSender sender) {
 		if (!(sender instanceof Player) || !canRunCode(sender)) return;
-		sender.sendMessage(clickable("Click here to change its " + what + ".", ClickEvent.runCommand("/script edit " + file), "It opens in the game")
+		sender.sendMessage(clickable("Click here to change its " + what + ".", ClickEvent.runCommand(command), "It opens in the game")
 				.color(NamedTextColor.YELLOW));
 	}
 
@@ -229,8 +236,10 @@ final class AdminCommand implements TabExecutor {
 		help(sender, "info [script]", "what a script does, and how much time it takes");
 		help(sender, "new <name>", "make a new script");
 		help(sender, "example [name]", "add one of the scripts from the docs");
-		help(sender, "get <link>", "get a script from a website, like GitHub");
+		help(sender, "get <link> [name]", "get a script, a picture or a sound from a website");
 		help(sender, "edit <script> [line]", "change a script in a window in the game");
+		help(sender, "settings <script>", "change its settings in a window in the game");
+		help(sender, "project", "make a project for IntelliJ IDEA or VS Code");
 		help(sender, "copy <here|hand|block|area>", "get the code for something in the game");
 		help(sender, "events", "see which events happen while you do something");
 		help(sender, "item <name> [player]", "give someone an item that a script made");
@@ -301,8 +310,8 @@ final class AdminCommand implements TabExecutor {
 			default -> send(sender, NamedTextColor.GOLD, script.name() + " was loaded "
 					+ Cooldown.describe(platform.currentMillis() - running.loadedAt()) + " ago.");
 		}
-		offerToChange("code", script.name(), sender);
-		if (scripts.hasSettings(script.name())) offerToChange("settings", ScriptManager.SETTINGS + script.name(), sender);
+		offerToChange("code", "/script edit " + script.name(), sender);
+		if (scripts.hasSettings(script.name())) offerToChange("settings", "/script settings " + script.name(), sender);
 		if (running == null) return;
 		running.parts().forEach((title, names) -> sender.sendMessage(Component.text(title + ": ", NamedTextColor.YELLOW)
 				.append(Component.text(String.join(", ", names), NamedTextColor.WHITE))));
@@ -371,6 +380,7 @@ final class AdminCommand implements TabExecutor {
 				names(file -> scripts.hasSettings(file.name())).forEach(name -> options.add(ScriptManager.SETTINGS + name));
 				options.addAll(Editor.OTHER_FILES);
 			}
+			case "settings" -> options.addAll(names(file -> scripts.hasSettings(file.name())));
 			case "example" -> options.addAll(BundledScripts.all().keySet());
 			case "copy" -> options.addAll(CopyCommand.THINGS);
 			case "item" -> {

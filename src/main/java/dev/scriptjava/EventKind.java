@@ -8,8 +8,6 @@ import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -171,7 +169,7 @@ final class EventKind {
 			case BlockState block -> block.getType() + " at " + block.getX() + " " + block.getY() + " " + block.getZ();
 			case BlockData block -> block.getAsString(true);
 			case ItemStack item -> item.isEmpty() ? "no item" : item.getType() + (item.getAmount() == 1 ? "" : " " + item.getAmount());
-			case Location place -> number(place.getX()) + " " + number(place.getY()) + " " + number(place.getZ())
+			case Location place -> Plural.number(place.getX()) + " " + Plural.number(place.getY()) + " " + Plural.number(place.getZ())
 					+ (place.getWorld() == null ? "" : " in " + place.getWorld().getName());
 			case World world -> world.getName();
 			case OfflinePlayer player -> Objects.requireNonNullElse(player.getName(), "someone");
@@ -180,16 +178,12 @@ final class EventKind {
 			case Keyed thing when Registries.keyOf(thing) != null -> Registries.keyOf(thing);
 			case Collection<?> things -> things.stream().limit(MOST_THINGS).map(EventKind::text).collect(Collectors.joining(", ", "[", ""))
 					+ (things.size() > MOST_THINGS ? " and " + (things.size() - MOST_THINGS) + " more]" : "]");
-			case Double number -> number(number);
-			case Float number -> number(number);
+			case Double number -> Plural.number(number);
+			case Float number -> Plural.number(number);
 			default -> String.valueOf(value);
 		};
 		text = text.replaceAll("\\s+", " ");
 		return text.length() <= MOST_LETTERS ? text : text.substring(0, MOST_LETTERS) + "...";
-	}
-
-	private static String number(double number) {
-		return Double.isFinite(number) ? BigDecimal.valueOf(number).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : "" + number;
 	}
 
 	/** To put in load(). */

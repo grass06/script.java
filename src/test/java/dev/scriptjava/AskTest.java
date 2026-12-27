@@ -115,6 +115,18 @@ class AskTest extends RunningScriptTest {
 	}
 
 	@Test
+	void somethingCanBeThereAlready() throws Throwable {
+		start(script -> script.form("Pet").text("name", "Name?", "Rex").longText("about", "Tell us", "one\ntwo")
+				.choice("kind", "What?", List.of("<red>Cat", "Dog"), "Dog").choice("size", "How big?", List.of("Big", "<red>Small"), "<red>Small")
+				.button("Send", (player, answers) -> heard.add(answers.toString())).open(steve.player()));
+		Form form = platform.forms.get(steve.player());
+		assertEquals("one\ntwo", ((Form.Text) form.fields.get(1)).start());
+		form.clicked(steve.player(), form.buttons.getFirst(), sent(Map.of("name", "Rex", "about", "x", "kind", "Horse")));
+		platform.tick(1);
+		assertEquals(List.of("name=Rex about=x kind=Dog size=Small"), heard);
+	}
+
+	@Test
 	void whatAGameSendsIsChecked() throws Throwable {
 		start(script -> everything(script).open(steve.player()));
 		Form form = platform.forms.get(steve.player());
@@ -156,6 +168,7 @@ class AskTest extends RunningScriptTest {
 			assertMistake("There are two called \"who\" in this form.", () -> form.slider("who", "", 1, 2));
 			assertMistake("\"kind\" needs at least one option.", () -> form.choice("kind", ""));
 			assertMistake("Two options of \"kind\" are the same.", () -> form.choice("kind", "", "<red>a", "<blue>a"));
+			assertMistake("\"c\" isn't an option of \"kind\", only a and b.", () -> form.choice("kind", "", List.of("a", "b"), "c"));
 			assertMistake("The highest number of \"n\" has to be more than the lowest.", () -> form.slider("n", "", 5, 5));
 			assertEquals("This form has no button. Add one with .button(\"Send\", (player, answers) -> ...).",
 					assertThrows(IllegalStateException.class, () -> form.open(steve.player())).getMessage());

@@ -63,6 +63,15 @@ final class FakeEntity implements InvocationHandler {
 			case "getUniqueId" -> {
 				return id;
 			}
+			case "isPersistent" -> {
+				return !Boolean.FALSE.equals(changes.get("setPersistent"));
+			}
+			case "getWidth" -> {
+				return 0.6;
+			}
+			case "getHeight" -> {
+				return 1.95;
+			}
 			case "getPersistentDataContainer" -> {
 				return data.container();
 			}

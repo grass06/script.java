@@ -27,6 +27,9 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 	private static final long AUTOSAVE_TICKS = 5 * 60 * 20;
 	private static final long LOOK_TICKS = 10;
 	private static final long BOARD_TICKS = 10;
+	/** After the start, until it asks whether there's a new version. */
+	private static final long UPDATE_WAIT_TICKS = 10 * 20;
+	private static final long DAY_TICKS = 24 * 60 * 60 * 20;
 	/** How long the server waits for messages to Discord when it stops. */
 	private static final Duration LAST_WORDS = Duration.ofSeconds(5);
 
@@ -88,15 +91,24 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		getServer().getPluginManager().registerEvents(new PutAway.Returning(platform), this);
 		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info);
 		PackFolder.current = pack;
-		pages = new WebPages(pack, settings, getServer().getPort(), getLogger()::warning);
+		Toasts.current = new Toasts(new ToastPackets(), getLogger()::warning);
+		pages = new WebPages(pack, platform.websites(), settings, getServer().getPort(), getLogger()::warning);
+		WebPages.current = pages;
+		// A script that loads again takes its pages away and puts them back.
+		platform.websites().whenChanged(() -> {
+			if (isEnabled()) getServer().getScheduler().runTask(this, pages::update);
+		});
 		delivery = new PackDelivery(pack, pages, settings, getLogger()::warning);
 		getServer().getPluginManager().registerEvents(delivery, this);
 		readPack();
 		settings.whenRead(this::readPack);
+		NewVersion newVersion = new NewVersion(platform, settings, NewVersion::fromHangar);
+		getServer().getPluginManager().registerEvents(newVersion, this);
 		// For when the server is running already and that event is over.
 		getServer().getScheduler().runTask(this, this::loadScripts);
 		getServer().getScheduler().runTaskTimer(this, platform::updateBoards, BOARD_TICKS, BOARD_TICKS);
 		getServer().getScheduler().runTaskTimerAsynchronously(this, this::autosave, AUTOSAVE_TICKS, AUTOSAVE_TICKS);
+		getServer().getScheduler().runTaskTimerAsynchronously(this, newVersion::look, UPDATE_WAIT_TICKS, DAY_TICKS);
 	}
 
 	private FileConfiguration readConfig() {

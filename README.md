@@ -28,17 +28,21 @@ public class Welcome extends Script {
 - **Menus and sidebars are short.** A chest with buttons in it takes about as many lines as it has buttons. The same goes
   for forms, boss bars, trades, name tags and chests to store things.
 - **Your own items, enchantments, mobs and worlds.** Make an item that does something when you click with it, a book for
-  the anvil, a boss with a health bar, or a world with your own terrain and your own sky.
+  the anvil, a boss that comes back by itself after a while, or a world with your own terrain and your own sky.
 - **Your own pictures and sounds.** Put them in a folder, and use them for items, armor, menus and in the chat. Players
   get them from your server while they join.
+- **Moments that players remember.** `cutscene` lets their view fly around like in a film, `toast` shows a little window
+  like for an advancement, and `melody` plays a few notes.
 - **Areas know who's in them.** Protect one, keep fights out of it, or put all its blocks back after a game.
 - **Games are ready to go.** `game("Spleef", 2, 8)` brings a lobby, a countdown, teams and a winner, and players get
   their own things back afterwards.
 - **Variables are saved.** `vars` keeps numbers, text, lists, locations and items after a reload or a restart. Every
   player can have their own, and `vars.top("coins", 10)` is a top list.
-- **Others can change the settings.** `setting("price", 100)` puts the price in a file, for people who don't write code.
+- **Others can change the settings.** `setting("price", 100)` puts the price in a file and in a window in the game, for
+  people who don't write code.
 - **Placeholders work.** Use the ones of PlaceholderAPI in your text, or make your own for other plugins.
-- **Websites and Discord are close.** `fetch` gets something from a website, and `discord` writes in a channel.
+- **Websites and Discord are close.** `fetch` gets something from a website, and `discord` writes in a channel. With
+  `website("/top", ...)` your server has its own pages.
 - **Scripts can share code.** They all can use what's in the `shared` folder, and libraries from Maven Central.
 - **There's a lot to start from.** `/script example` adds one of more than 30 whole scripts, like homes, a shop, land
   claims or a boss.
@@ -89,8 +93,10 @@ You need the permission `script.admin` for these. Operators have it. `/sj` works
 | `/script info [script]` | Shows what a script has, and how much of the server's time it takes |
 | `/script new <name>` | Makes a new script to start from |
 | `/script example [name]` | Adds one of the [whole scripts](https://grass06.github.io/script.java/) of the docs, like homes or a shop |
-| `/script get <link>` | Gets a script from a website, like GitHub or Pastebin. It's disabled until someone has read it. Only for people who can use `/script run`. |
+| `/script get <link> [name]` | Gets a script from a website, like GitHub or Pastebin. It's disabled until someone has read it. Pictures and sounds work too. Only for people who can use `/script run`. |
 | `/script edit <script> [line]` | Opens a script in a window in the game. Only for people who can use `/script run`. |
+| `/script settings <script>` | Opens the settings of a script in a window in the game. Only for people who can use `/script run`. |
+| `/script project` | Makes a project for IntelliJ IDEA or VS Code, with autocomplete for everything that scripts can use |
 | `/script copy <here\|hand\|block\|area>` | Gives you the code for a place, an item, a block or an area in the game |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game |
 | `/script item <name> [player]` | Gives someone an item that a script made |
@@ -122,5 +128,5 @@ The jar is in `build/libs`. `./gradlew e2eTest` tries it on a real Paper server,
 ## License
 
 [MIT](LICENSE): you can use, change and share it, also in your own projects, as long as the license text stays with it.
-The docs page has two parts from others that keep their own free licenses, the [font](docs/public/fonts/LICENSE.txt)
-and the [animated components](docs/src/ui/LICENSE).
+Two parts are from others and keep their own free licenses: the [font](docs/public/fonts/LICENSE.txt) of the docs and
+of the web pages that scripts make, and the [animated components](docs/src/ui/LICENSE) of the docs.

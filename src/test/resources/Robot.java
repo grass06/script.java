@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.tree.RootCommandNode;
+import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.papermc.paper.adventure.PaperAdventure;
@@ -20,7 +21,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -50,20 +55,24 @@ import net.minecraft.network.protocol.configuration.ConfigurationProtocols;
 import net.minecraft.network.protocol.configuration.ServerboundFinishConfigurationPacket;
 import net.minecraft.network.protocol.configuration.ServerboundSelectKnownPacks;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundCommandSuggestionsPacket;
 import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenBookPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundResetScorePacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.network.protocol.game.ClientboundSetDisplayObjectivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetObjectivePacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
@@ -76,6 +85,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ClientboundTabListPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
@@ -85,6 +95,7 @@ import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -100,6 +111,9 @@ import net.minecraft.server.dialog.MultiActionDialog;
 import net.minecraft.server.dialog.action.Action;
 import net.minecraft.server.dialog.action.CustomAll;
 import net.minecraft.server.dialog.body.PlainMessage;
+import net.minecraft.server.dialog.input.BooleanInput;
+import net.minecraft.server.dialog.input.NumberRangeInput;
+import net.minecraft.server.dialog.input.SingleOptionInput;
 import net.minecraft.server.dialog.input.TextInput;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -124,7 +138,7 @@ public class Robot extends Script {
 
 	@Override
 	public void load() {
-		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|touch|fill|edit|wait|sees|reads|heard|copied|shown|sounds|maps|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
+		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|touch|fill|edit|wait|sees|reads|heard|copied|shown|sounds|maps|flight|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
 			String name = args.text("name");
 			String what = args.text("what", "");
 			Game game = games.computeIfAbsent(name, Game::new);
@@ -152,6 +166,7 @@ public class Robot extends Script {
 				case "copied" -> game.copy().forEach(text -> log(name + " copied " + text));
 				case "shown" -> game.watch().forEach(thing -> log(name + " shown " + thing));
 				case "sounds" -> game.sounds().forEach(sound -> log(name + " sounds " + sound));
+				case "flight" -> log(name + " flight " + game.flight());
 				case "proxy" -> game.comeThroughAProxy();
 				case "face" -> log(name + " face of " + what + " " + game.skinOf(what));
 				case "maps" -> game.maps().forEach(map -> log(name + " maps " + map));
@@ -207,6 +222,14 @@ class Game {
 	/** What else showed on the screen, like titles. */
 	private final List<String> shown = new ArrayList<>();
 	private final List<String> sounds = new ArrayList<>();
+	/** What it knows in the world, by its number. */
+	private final Map<Integer, String> entities = new HashMap<>();
+	/** What it looks through, or 0. */
+	private int view;
+	/** Where that looked, from 0 to 360, every time it turned. */
+	private final List<Float> directions = new ArrayList<>();
+	/** The ones of script.java that are in the list now. */
+	private final Set<String> advancements = new HashSet<>();
 	/** What came into the inventory last. */
 	private ItemStack newest = ItemStack.empty();
 	/** The commands that it knows, to show what's right while someone types. */
@@ -294,6 +317,8 @@ class Game {
 				player.connection.handleContainerClose(new ServerboundContainerClosePacket(player.containerMenu.containerId));
 				screen = "nothing";
 			}
+			case "sneak", "stand" -> player.connection.handlePlayerInput(new ServerboundPlayerInputPacket(
+					new net.minecraft.world.entity.player.Input(false, false, false, false, false, what.equals("sneak"), false)));
 			default -> player.connection.handleContainerButtonClick(
 					new ServerboundContainerButtonClickPacket(player.containerMenu.containerId, Integer.parseInt(what)));
 		}
@@ -314,18 +339,23 @@ class Game {
 		}
 	}
 
-	/** Presses a button of a form: "0 who=Alex again=true". With "escape" it's that key. */
+	/** Presses a button of a form: "0 who=Alex again=true". The rest stays how it was. With "escape" it's that key. */
 	void fill(String[] what) {
+		receiveAll();
+		Map<String, String> typed = Arrays.stream(what).skip(1).map(each -> each.split("=", 2)).collect(Collectors.toMap(each -> each[0], each -> each[1]));
 		CompoundTag answers = new CompoundTag();
-		for (int i = 1; i < what.length; i++) {
-			String[] parts = what[i].split("=");
-			switch (parts[1]) {
-				case "true", "false" -> answers.putBoolean(parts[0], Boolean.parseBoolean(parts[1]));
-				case String number when number.matches("\\d+") -> answers.putFloat(parts[0], Float.parseFloat(number));
-				default -> answers.putString(parts[0], parts[1]);
+		for (Input input : formInputs) {
+			String name = input.key();
+			String now = typed.remove(name);
+			switch (input.control()) {
+				case TextInput text -> answers.putString(name, now == null ? text.initial() : now);
+				case BooleanInput box -> answers.putBoolean(name, now == null ? box.initial() : Boolean.parseBoolean(now));
+				case SingleOptionInput choice -> answers.putString(name, now == null ? choice.initial().orElse(choice.entries().getFirst()).id() : now);
+				case NumberRangeInput range -> answers.putFloat(name, now == null ? range.rangeInfo().initial().orElseThrow() : Float.parseFloat(now));
+				default -> throw new IllegalStateException(input.toString());
 			}
 		}
-		receiveAll();
+		if (!typed.isEmpty()) throw new IllegalArgumentException("There's no " + typed.keySet() + " in this form");
 		pressButton(what[0], answers);
 	}
 
@@ -489,6 +519,20 @@ class Game {
 		return number == 0 ? "nothing" : String.format("#%06x", org.bukkit.map.MapPalette.getColor(number).getRGB() & 0xffffff);
 	}
 
+	/** How a camera flew since the last time, like "40 turns, 8.5 to 8.6 degrees". */
+	String flight() {
+		receiveAll();
+		List<Double> turns = new ArrayList<>();
+		for (int i = 1; i < directions.size(); i++) {
+			float turn = Math.abs(directions.get(i) - directions.get(i - 1));
+			turns.add((double) Math.min(turn, 360 - turn));
+		}
+		String text = String.format(Locale.ROOT, "%d turns, %.1f to %.1f degrees", turns.size(),
+				turns.stream().mapToDouble(turn -> turn).min().orElse(0), turns.stream().mapToDouble(turn -> turn).max().orElse(0));
+		directions.clear();
+		return text;
+	}
+
 	/** What there was to hear since the last time. */
 	List<String> sounds() {
 		receiveAll();
@@ -560,6 +604,26 @@ class Game {
 			case ClientboundOpenScreenPacket open -> screen = plain(open.getTitle());
 			case ClientboundBundlePacket many -> many.subPackets().forEach(this::receive);
 			case ClientboundSetPlayerInventoryPacket slot -> newest = CraftItemStack.asBukkitCopy(slot.contents());
+			case ClientboundUpdateAdvancementsPacket sent -> advancementsChanged(sent);
+			case ClientboundAddEntityPacket added -> entities.put(added.getId(), added.getType().toShortString() + " at " + Math.round(added.getYRot()) + " degrees");
+			case ClientboundRemoveEntitiesPacket gone -> entities.keySet().removeAll((List<?>) part(gone, "getEntityIds", "entityIds"));
+			case ClientboundSetCameraPacket camera -> {
+				FriendlyByteBuf bytes = new FriendlyByteBuf(Unpooled.buffer());
+				ClientboundSetCameraPacket.STREAM_CODEC.encode(bytes, camera);
+				view = bytes.readVarInt();
+				shown.add("view of " + (view == player.getId() ? "its own" : entities.getOrDefault(view, "nothing")));
+			}
+			case ClientboundEntityPositionSyncPacket place when place.id() == view -> {
+				Object moved = place;
+				try {
+					moved = place.getClass().getMethod("values").invoke(place);
+				} catch (ReflectiveOperationException _) {
+					// Since 26.3 it's in the packet itself.
+				}
+				float direction = ((float) part(moved, "yRot") + 360) % 360;
+				// Since 26.4 the server says everything twice, when an entity teleports and at the end of the tick.
+				if (directions.isEmpty() || directions.getLast() != direction) directions.add(direction);
+			}
 			case ClientboundOpenBookPacket _ -> shown.add("book " + ((BookMeta) newest.getItemMeta()).pages().stream().map(Script::plain).toList());
 			case ClientboundSoundEntityPacket sound -> sounds.add(sound.getSound().value().location() + " " + sound.getVolume() + " " + sound.getPitch()
 					+ (sound.getId() == player.getId() ? " with me" : ""));
@@ -604,6 +668,45 @@ class Game {
 			}
 			default -> {}
 		}
+	}
+
+	/** Like a real game does it: it only shows a toast for one that it doesn't have yet. */
+	private void advancementsChanged(ClientboundUpdateAdvancementsPacket sent) {
+		// A real game gets it over the network.
+		RegistryFriendlyByteBuf bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), server().registryAccess());
+		ClientboundUpdateAdvancementsPacket.STREAM_CODEC.encode(bytes, sent);
+		Object packet = ClientboundUpdateAdvancementsPacket.STREAM_CODEC.decode(bytes);
+		for (Object id : (Set<?>) part(packet, "getRemoved", "removed")) {
+			if (advancements.remove(id.toString())) shown.add("no advancement");
+		}
+		Map<?, ?> progress = (Map<?, ?>) part(packet, "getProgress", "progress");
+		for (Object added : (List<?>) part(packet, "getAdded", "added")) {
+			AdvancementHolder one = added instanceof AdvancementHolder holder ? holder : (AdvancementHolder) part(added, "advancement");
+			if (!one.id().toString().startsWith("script")) continue;
+			boolean isNew = advancements.add(one.id().toString());
+			AdvancementProgress how = (AdvancementProgress) progress.get(one.id());
+			how.update(one.value().requirements());
+			if (!isNew || !how.isDone() || sent.shouldReset() || !(boolean) part(packet, "shouldShowAdvancements", "showAdvancements")) continue;
+			var look = DisplayInfo.CODEC.encodeStart(server().registryAccess().createSerializationContext(JsonOps.INSTANCE), one.value().display().orElseThrow())
+					.getOrThrow().getAsJsonObject();
+			if (look.has("show_toast") && !look.get("show_toast").getAsBoolean()) continue;
+			shown.add("toast " + Script.plain(GsonComponentSerializer.gson().deserializeFromTree(look.get("title"))) + " "
+					+ look.getAsJsonObject("icon").get("id").getAsString() + " " + (look.has("frame") ? look.get("frame").getAsString() : "task"));
+		}
+	}
+
+	/** Some have other names since 26.3. */
+	private static Object part(Object of, String... names) {
+		for (String name : names) {
+			try {
+				return of.getClass().getMethod(name).invoke(of);
+			} catch (NoSuchMethodException _) {
+				// The next one
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		throw new IllegalStateException(of.getClass() + " has none of " + List.of(names));
 	}
 
 	private class BossBars implements ClientboundBossEventPacket.Handler {

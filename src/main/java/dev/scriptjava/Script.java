@@ -1,5 +1,6 @@
 package dev.scriptjava;
 
+import io.papermc.paper.advancement.AdvancementDisplay;
 import java.awt.image.BufferedImage;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -297,6 +298,21 @@ public abstract class Script {
 	 */
 	public boolean standStill(Player player, long time) {
 		return runtime.standStill(player, time);
+	}
+
+	/**
+	 * Lets a player's view fly along places, like in a film: {@code cutscene(player, seconds(8), gate, square, castle)}. They
+	 * look the same way as the places do, or use {@code .lookAt(statue)}. Afterwards they're back where they were.
+	 *
+	 * @param time how long the whole flight takes
+	 */
+	public Cutscene cutscene(Player player, long time, Location... places) {
+		return cutscene(player, time, List.of(places));
+	}
+
+	/** Like the other one: {@code cutscene(player, seconds(8), circle(statue, 12, 20)).lookAt(statue)}. */
+	public Cutscene cutscene(Player player, long time, List<Location> places) {
+		return runtime.cutscene(player, time, places);
 	}
 
 	/**
@@ -680,6 +696,28 @@ public abstract class Script {
 		runtime.discord(webhook, player, message);
 	}
 
+	/**
+	 * Makes a web page on the port of the game: {@code website("/top", visit -> page("<gold>The best").row("Steve", 12))}. For
+	 * a server at play.example.com it's at http://play.example.com:25565/top. Give back a {@link #page}, or text, or a record,
+	 * a list or a map for other programs. Everyone can open it, so keep secrets out.
+	 */
+	public void website(String path, WebsiteCallback code) {
+		runtime.website(path, code);
+	}
+
+	/** Starts a page for {@link #website}. Its title can have MiniMessage colours: {@code page("<gold>The best")}. */
+	public static WebPage page(String title) {
+		return new WebPage(title);
+	}
+
+	/**
+	 * Where a player can open a page of {@link #website}, for a link: {@code send(player, "<click:open_url:'" +
+	 * webAddress(player, "/top") + "'>The best players")}.
+	 */
+	public static String webAddress(Player player, String path) {
+		return WebPages.current.address(player, path);
+	}
+
 	/** Writes something to the console, with the script's name in front. */
 	public void log(Object message) {
 		runtime.log(String.valueOf(message));
@@ -753,6 +791,34 @@ public abstract class Script {
 	}
 
 	/**
+	 * Shows the small window at the top right that the game has for advancements: {@code toast(player, Material.DIAMOND,
+	 * "<aqua>You're rich")}. The game writes "Advancement Made!" above it.
+	 */
+	public static void toast(Audience to, Material icon, String text) {
+		toast(to, ItemStack.of(icon), text);
+	}
+
+	/** Like the other one, with any item as the picture, also one with {@link #texture(ItemStack, String)}. */
+	public static void toast(Audience to, ItemStack icon, String text) {
+		toast(to, icon, text, AdvancementDisplay.Frame.TASK);
+	}
+
+	/**
+	 * Like the other one. With {@code AdvancementDisplay.Frame.GOAL} the game writes "Goal Reached!" above it, and with {@code
+	 * AdvancementDisplay.Frame.CHALLENGE} it writes "Challenge Complete!" and plays a sound.
+	 */
+	public static void toast(Audience to, Material icon, String text, AdvancementDisplay.Frame frame) {
+		toast(to, ItemStack.of(icon), text, frame);
+	}
+
+	/** Like the other ones, with any item as the picture. */
+	public static void toast(Audience to, ItemStack icon, String text, AdvancementDisplay.Frame frame) {
+		to.forEachAudience(one -> {
+			if (one instanceof Player player) Toasts.current.show(player, icon, textFor(player, text), frame);
+		});
+	}
+
+	/**
 	 * Opens a book with these pages: {@code book(player, "<red>Rules<newline><black>Be nice", "And have fun")}. They only read
 	 * it, and don't get an item. Clicks on the text work too.
 	 */
@@ -814,6 +880,48 @@ public abstract class Script {
 	/** Like the other one. The numbers are the same as for {@link #sound(Location, Sound, double, double)}. */
 	public static void sound(Location place, String file, double volume, double pitch) {
 		place.getWorld().playSound(place, PackFolder.current.sound(file).toString(), (float) volume, (float) pitch);
+	}
+
+	/**
+	 * Plays notes one after the other that only they hear: {@code melody(player, "c e g c5")}. The notes go from f#3 to f#5, and
+	 * without a number it's 4. With {@code -} there's a pause, and {@code c+e+g} is played at once. Use a place instead of the
+	 * player for everyone who's near it.
+	 */
+	public Task melody(Audience to, String notes) {
+		return melody(to, notes, 4);
+	}
+
+	/**
+	 * Like the other one.
+	 *
+	 * @param pause from one note to the next, {@code ticks(4)} is normal
+	 */
+	public Task melody(Audience to, String notes, long pause) {
+		return melody(to, notes, pause, Sound.BLOCK_NOTE_BLOCK_HARP);
+	}
+
+	/** Like the other ones, but with another sound: {@code Sound.BLOCK_NOTE_BLOCK_BELL}, or a cat. */
+	public Task melody(Audience to, String notes, long pause, Sound sound) {
+		return runtime.melody(notes, pause, pitch -> sound(to, sound, 1, pitch));
+	}
+
+	/** Plays notes at a place. Whoever is near hears where they come from. */
+	public Task melody(Location place, String notes) {
+		return melody(place, notes, 4);
+	}
+
+	/**
+	 * Like the other one.
+	 *
+	 * @param pause from one note to the next, {@code ticks(4)} is normal
+	 */
+	public Task melody(Location place, String notes, long pause) {
+		return melody(place, notes, pause, Sound.BLOCK_NOTE_BLOCK_HARP);
+	}
+
+	/** Like the other ones, but with another sound. */
+	public Task melody(Location place, String notes, long pause, Sound sound) {
+		return runtime.melody(notes, pause, pitch -> sound(place, sound, 1, pitch));
 	}
 
 	/** It stays with them when they walk. */

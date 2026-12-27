@@ -29,6 +29,8 @@ You don't have to make a resource pack. script.java puts all files of that folde
 
 Files can also be in folders, like `texture(item, "gems/ruby.png")`. When Minecraft can't use one of them, the console says why.
 
+When a file is on a website, [`/script get <link> ruby`](start.md#scripts-from-a-website) saves it in that folder for you.
+
 A picture can move, like lava does. Put several pictures of the same size below each other in one file for that: 16 x 64 pixels are 4 pictures.
 
 ## icons in texts
@@ -165,7 +167,7 @@ These are in [`config.yml`](start.md#settings):
 | Setting | What it does |
 |---|---|
 | `pack-required` | With `true`, nobody can play without the resource pack. |
-| `web-port` | With `0`, it comes from the port of the game. With another number it comes from that port, and your host has to open it. |
+| `web-port` | With `0`, it comes from the port of the game. With another number it comes from that port, and your host has to open it. [Your own web pages](server.md#your-own-web-pages) are there too. |
 | `web-address` | Where the server can be reached, like `play.example.com:25565`. You only need it when players join somewhere else, for example with a proxy like Velocity. |
 
 What the game asks is `pack.question` in [`texts.yml`](start.md#your-own-language). When a download doesn't work, the console says what to change.

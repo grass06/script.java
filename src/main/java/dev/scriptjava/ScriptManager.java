@@ -125,9 +125,7 @@ final class ScriptManager {
 			String script = name.substring(SETTINGS.length()).replaceFirst("\\.yml$", "");
 			ScriptFile file = onlyOne(find(script, true), script, who);
 			if (file == null) return null;
-			if (hasSettings(file.name())) {
-				return new Editable(SETTINGS + file.name(), SETTINGS + file.name() + ".yml", settings.file(file.name()), file.enabled() ? file.name() : null);
-			}
+			if (hasSettings(file.name())) return settingsOf(file.name());
 			tell(who, false, file.name() + " has no settings.");
 			return null;
 		}
@@ -137,6 +135,12 @@ final class ScriptManager {
 		ScriptFile file = onlyOne(found, name, who);
 		return file == null ? null
 				: new Editable(file.name(), file.name() + ScriptFile.EXTENSION, file.path(), file.enabled() ? file.name() : null);
+	}
+
+	/** The file with the settings of this script, also when it isn't there. */
+	Editable settingsOf(String script) {
+		boolean enabled = known().stream().anyMatch(file -> file.enabled() && file.name().equals(script));
+		return new Editable(SETTINGS + script, SETTINGS + script + ".yml", settings.file(script), enabled ? script : null);
 	}
 
 	/** Whether there's a file with the settings of this script. */

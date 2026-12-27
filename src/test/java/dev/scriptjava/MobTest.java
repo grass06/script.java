@@ -123,7 +123,7 @@ class MobTest extends RunningScriptTest {
 	void staysItselfWhenTheScriptReloads() throws Throwable {
 		startWithKing();
 		Zombie zombie = king.spawn(place);
-		platform.spawnMob(place, Zombie.class, _ -> {});
+		platform.spawnMob(place, Zombie.class, SpawnReason.CUSTOM, _ -> {});
 		runtime.close();
 		assertNull(Script.customMob("king"));
 		assertTrue(fake(zombie).there);
@@ -292,6 +292,13 @@ class MobTest extends RunningScriptTest {
 		assertEquals(1, king.hurtBy(zombie).size());
 		remove(zombie, EntityRemoveEvent.Cause.DEATH);
 		assertEquals(Map.of(), king.hurtBy(zombie));
+		// One that isn't saved never comes back.
+		Zombie unsaved = king.spawn(place);
+		unsaved.setPersistent(false);
+		hit(steve.player(), unsaved, 10, DamageCause.ENTITY_ATTACK);
+		assertEquals(1, king.hurtBy(unsaved).size());
+		remove(unsaved, EntityRemoveEvent.Cause.UNLOAD);
+		assertEquals(Map.of(), king.hurtBy(unsaved));
 	}
 
 	@Test

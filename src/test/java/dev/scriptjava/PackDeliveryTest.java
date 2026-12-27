@@ -50,7 +50,7 @@ class PackDeliveryTest {
 	@BeforeEach
 	void setUp() throws Exception {
 		pack = new PackFolder(folder, _ -> {});
-		pages = new WebPages(pack, settings, GAME_PORT, logged::add);
+		pages = new WebPages(pack, new FakePlatform().websites(), settings, GAME_PORT, logged::add);
 		delivery = new PackDelivery(pack, pages, settings, logged::add);
 		steve.joined = InetSocketAddress.createUnresolved("play.example.com", GAME_PORT);
 		// The port of the game needs a server.
@@ -221,7 +221,7 @@ class PackDeliveryTest {
 		config.set("web-port", 0);
 		settings.read();
 		change();
-		assertEquals("Players can't download anything from the port of the game on this server. Set web-port in config.yml to another port that they can reach.",
+		assertEquals("The port of the game can't have web pages or the resource pack on this server. Set web-port in config.yml to another port that players can reach.",
 				logged.getLast(), "there's no server here");
 	}
 

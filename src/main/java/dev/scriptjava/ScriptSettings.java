@@ -4,6 +4,9 @@ import dev.scriptjava.internal.PlainData;
 import dev.scriptjava.internal.SettingsText;
 import dev.scriptjava.internal.TypedValue;
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.yaml.snakeyaml.error.YAMLException;
 
@@ -11,12 +14,17 @@ import org.yaml.snakeyaml.error.YAMLException;
 final class ScriptSettings {
 	private static final Pattern NAME = Pattern.compile("\\w[\\w -]*(\\.\\w[\\w -]*)*");
 
+	/** @param usual what it is as long as nobody changes it */
+	record Asked(Object usual, List<String> comment) {}
+
 	/** Null when there's no file for them. */
 	private final SettingsFolder folder;
 	private final String script;
 	private String inFile;
 	/** The same with the new ones, or null as long as nobody asked for one. */
 	private SettingsText settings;
+	/** By their names, in the order in which the script asked for them. */
+	private final Map<String, Asked> asked = new LinkedHashMap<>();
 
 	ScriptSettings(SettingsFolder folder, String script) {
 		this.folder = folder;
@@ -38,6 +46,7 @@ final class ScriptSettings {
 		if (usual == null) throw new IllegalArgumentException("Say what '" + name + "' is as long as nobody changes it.");
 		Object plain = plain(usual);
 		if (folder == null) return usual;
+		asked.put(name, new Asked(usual, List.of(comment)));
 		if (settings == null) read();
 		Object written = settings.get(name);
 		if (written != null) return (T) TypedValue.ofSetting(name, fileName()).toTypeOf(usual, written);
@@ -63,6 +72,11 @@ final class ScriptSettings {
 		} catch (IOException | YAMLException e) {
 			throw new IllegalStateException(fileName() + " can't be read (" + Variables.reason(e) + ").");
 		}
+	}
+
+	/** The settings that the script has. */
+	synchronized Map<String, Asked> asked() {
+		return new LinkedHashMap<>(asked);
 	}
 
 	private String fileName() {

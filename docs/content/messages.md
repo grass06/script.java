@@ -202,7 +202,7 @@ playerCommand("bug", (player, args) -> {
 
 [`scripts/Report.java`](scripts.md#reportjava) is a bigger one.
 
-There are also checkboxes, and sliders for numbers. The last thing in these is what's filled in already.
+There are also checkboxes, and sliders for numbers. When something should be filled in already, put it at the end.
 
 ```java
 playerCommand("settings", (player, args) -> {
@@ -210,9 +210,11 @@ playerCommand("settings", (player, args) -> {
 	form("<gold>Settings")
 			.checkbox("music", "Play music", settings.getBoolean("music"))
 			.slider("volume", "How loud?", 1, 10, settings.getInt("volume", 5))
+			.choice("kind", "What kind?", List.of("Calm", "Fast"), settings.getString("kind", "Calm"))
 			.button("<green>Save", (user, answers) -> {
 				settings.set("music", answers.checked("music"));
 				settings.set("volume", answers.number("volume"));
+				settings.set("kind", answers.text("kind"));
 			})
 			.open(player);
 });
@@ -255,6 +257,25 @@ playerCommand("warning", (player, args) -> {
 ```
 
 Like `send` it also takes a whole world, and `title(Bukkit.getServer(), ...)` is for everyone.
+
+## toast
+
+<!-- search: advancement achievement popup notification corner top right goal challenge window -->
+
+`toast` shows the small window at the top right that the game has for advancements, with an item next to the text.
+
+```java
+on(PlayerLevelChangeEvent.class, event -> {
+	if (event.getNewLevel() == 30) toast(event.getPlayer(), Material.ENCHANTING_TABLE, "<aqua>You can enchant now");
+});
+
+// This one is purple and has a sound
+playerCommand("alleggs", (player, args) -> {
+	toast(player, Material.DRAGON_EGG, "You found all eggs", AdvancementDisplay.Frame.CHALLENGE);
+});
+```
+
+The game writes "Advancement Made!" above the first one and "Challenge Complete!" above the second one. With `AdvancementDisplay.Frame.GOAL` it's "Goal Reached!". The item can also be [one with a name or your own picture](textures.md#pictures-on-items).
 
 ## book
 
@@ -354,6 +375,47 @@ playerCommand("scale", (player, args) -> steps(player, () -> {
 `players().forEach(player -> sound(player, Sound.ENTITY_ENDER_DRAGON_GROWL))` is for everyone on the server.
 
 It can also be [a sound of your own](textures.md#your-own-sounds).
+
+## melody
+
+<!-- search: music song tune note noteblock jingle fanfare play instrument piano harp chord tempo -->
+
+`melody` plays notes one after the other:
+
+```java
+on(PlayerLevelChangeEvent.class, event -> {
+	if (event.getNewLevel() > event.getOldLevel()) melody(event.getPlayer(), "c e g c5");
+});
+```
+
+| You write | What it is |
+|---|---|
+| `c d e f g a b` | The notes. |
+| `f#` `bb` | A bit higher than `f`, and a bit lower than `b`. |
+| `c4` `c5` | Low and high. Without a number it's 4. |
+| `-` | A pause. |
+| `c+e+g` | All of them at once. |
+
+The lowest note is `f#3` and the highest one is `f#5`, like on note blocks. You can also say how long it is from one note to the next, and what it sounds like:
+
+```java
+playerCommand("star", (player, args) -> melody(player, """
+		c c g g a a g -
+		f f e e d d c -
+		g g f f e e d -
+		g g f f e e d -
+		c c g g a a g -
+		f f e e d d c+e+g
+		""", ticks(6), Sound.BLOCK_NOTE_BLOCK_BELL));
+```
+
+With a place, everyone who's near hears it:
+
+```java
+playerCommand("doorbell", (player, args) -> melody(player.getLocation(), "e c"));
+```
+
+`melody` gives back a [task](time.md#stop), and with `cancel()` it stops.
 
 ## tab list
 

@@ -29,6 +29,7 @@ final class PutAway {
 
 	void putAway(Player player) {
 		if (!player.isOnline()) return;
+		Cutscene.stop(player);
 		if (player.isDead()) throw new IllegalStateException(player.getName() + " is dead, so there's nothing to put away.");
 		SCRIPTS.putIfAbsent(player, this);
 		// What a game gave them meanwhile isn't worth keeping.
@@ -42,6 +43,7 @@ final class PutAway {
 	 * @return whether there's something to give back
 	 */
 	static boolean giveBack(Platform platform, Player player) {
+		Cutscene.stop(player);
 		SCRIPTS.remove(player);
 		boolean isThere = platform.hasPutAway(player);
 		// Their inventory gets empty when they respawn.
@@ -63,7 +65,7 @@ final class PutAway {
 		if (error != null) throw error;
 	}
 
-	/** Gives things back that no script has any more, because the server crashed or the player was dead. */
+	/** Gives things back that no script has any more, because the server crashed or the player was dead. It also ends cutscenes after a crash. */
 	static final class Returning implements Listener {
 		private final Platform platform;
 
@@ -74,6 +76,7 @@ final class PutAway {
 		/** Before scripts see them. */
 		@EventHandler(priority = EventPriority.LOWEST)
 		public void onJoin(PlayerJoinEvent event) {
+			Whereabouts.bringBack(platform, event.getPlayer());
 			giveBack(event.getPlayer());
 		}
 

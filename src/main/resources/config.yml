@@ -22,15 +22,19 @@ money: "$<amount>"
 # can play without it.
 pack-required: false
 
-# Where the games of players download that: with 0 from the port of the game, which
-# always works when players join the server directly. With another number, it's from
-# that port. Your host has to open it then.
+# Where the games of players download that, and where the web pages of scripts are:
+# with 0 on the port of the game, which always works when players join the server
+# directly. With another number it's that port. Your host has to open it then.
 web-port: 0
 
 # The address for that, like "play.example.com:25565". You only need this when
 # players don't join the server itself, for example with a proxy like Velocity.
 # Then it's the address where the server itself can be reached.
 web-address: ""
+
+# Whether script.java asks hangar.papermc.io once a day if there's a new version,
+# and tells the console and admins about it. It never installs anything.
+look-for-updates: true
 
 # Libraries that scripts can use. They're downloaded from Maven Central, with
 # everything they need. For example: [net.objecthunter:exp4j:0.4.8]

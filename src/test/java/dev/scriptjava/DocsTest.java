@@ -33,7 +33,7 @@ class DocsTest {
 			if (!Pattern.compile("(?<![.\\w])" + method + "\\(").matcher(examples).find()) missing.add(method);
 		}
 		for (Class<?> type : List.of(ScriptCommand.class, ScriptItem.class, ScriptEnchant.class, ScriptMob.class, ScriptRecipe.class, Task.class, Menu.class, Form.class,
-				Storage.class, Trades.class, PlayerMoney.class, Area.class, Terrain.class, ScriptBiome.class, Spot.class, Npc.class, Hologram.class, Picture.class, ScriptEntity.class, Game.class, WebRequest.class, WebTask.class, WebException.class)) {
+				Storage.class, Trades.class, PlayerMoney.class, Area.class, Terrain.class, ScriptBiome.class, Spot.class, Npc.class, Hologram.class, Picture.class, ScriptEntity.class, Game.class, Cutscene.class, WebRequest.class, WebTask.class, WebException.class, WebPage.class, WebVisit.class)) {
 			for (String method : methods(type)) if (!examples.contains("." + method + "(")) missing.add(method);
 		}
 		for (Class<?> type : List.of(AnyVariables.class, Variables.class)) {

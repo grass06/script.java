@@ -15,6 +15,7 @@ final class Settings {
 	private volatile boolean packRequired;
 	private volatile int webPort;
 	private volatile String webAddress = "";
+	private volatile boolean looksForUpdates;
 	private Runnable whenRead = () -> {};
 
 	/** @param file reads the file */
@@ -32,6 +33,7 @@ final class Settings {
 		packRequired = config.getBoolean("pack-required");
 		webPort = config.getInt("web-port");
 		webAddress = config.getString("web-address", "").strip().replaceAll("/+$", "");
+		looksForUpdates = config.getBoolean("look-for-updates");
 		whenRead.run();
 	}
 
@@ -78,5 +80,10 @@ final class Settings {
 	/** The address for that, like "play.example.com:25565". Empty for the one that players joined with. */
 	String webAddress() {
 		return webAddress;
+	}
+
+	/** Whether it asks once a day if there's a new version of script.java. */
+	boolean looksForUpdates() {
+		return looksForUpdates;
 	}
 }

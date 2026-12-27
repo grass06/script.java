@@ -1,0 +1,45 @@
+// From /script project, so that an IDE knows what scripts can use. The versions are in gradle.properties.
+plugins {
+	id 'java'
+}
+
+repositories {
+	mavenCentral()
+	maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+	// script.java itself
+	ivy {
+		url = 'https://github.com/'
+		patternLayout { artifact '[organisation]/[module]/releases/download/v[revision]/[module]-[revision](-[classifier]).[ext]' }
+		metadataSources { artifact() }
+		content { includeGroup 'grass06' }
+	}
+}
+
+configurations {
+	// The source code. IDEs show the explanations that are in there.
+	explanations { transitive = false }
+}
+
+dependencies {
+	compileOnly "io.papermc.paper:paper-api:$paper"
+	explanations "io.papermc.paper:paper-api:$paper:sources"
+	compileOnly "grass06:script.java:$scriptjava"
+	explanations "grass06:script.java:$scriptjava:sources"
+	libraries.tokenize(', ').each { compileOnly it }
+	compileOnly fileTree('libraries') { include '**/*.jar' }
+	// The other plugins of the server, while this folder is still in there
+	if (file('..').name == 'plugins') {
+		compileOnly fileTree('..') {
+			include '*.jar'
+			exclude 'script.java-*.jar'
+		}
+	}
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+sourceSets.main.java.srcDirs = ['scripts', 'shared']
+
+// IntelliJ IDEA loads the project now
+if (Boolean.getBoolean('idea.sync.active')) {
+	configurations.explanations.incoming.artifactView { lenient = true }.files.files
+}

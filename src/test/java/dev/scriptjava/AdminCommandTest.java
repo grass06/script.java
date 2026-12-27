@@ -85,8 +85,10 @@ class AdminCommandTest {
 				"/script info [script] - what a script does, and how much time it takes",
 				"/script new <name> - make a new script",
 				"/script example [name] - add one of the scripts from the docs",
-				"/script get <link> - get a script from a website, like GitHub",
+				"/script get <link> [name] - get a script, a picture or a sound from a website",
 				"/script edit <script> [line] - change a script in a window in the game",
+				"/script settings <script> - change its settings in a window in the game",
+				"/script project - make a project for IntelliJ IDEA or VS Code",
 				"/script copy <here|hand|block|area> - get the code for something in the game",
 				"/script events - see which events happen while you do something",
 				"/script item <name> [player] - give someone an item that a script made",
@@ -95,7 +97,7 @@ class AdminCommandTest {
 				"/script run <code> - run some Java right away",
 				"/script save - save the variables now"), steve.messages());
 		run("dance");
-		assertEquals(36, steve.messages().size());
+		assertEquals(40, steve.messages().size());
 	}
 
 	@Test
@@ -418,7 +420,7 @@ class AdminCommandTest {
 
 	@Test
 	void completesSubcommandsAndScripts() {
-		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "copy", "events", "item", "enchant", "mob", "run", "save"), complete(""));
+		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "copy", "events", "item", "enchant", "mob", "run", "save"), complete(""));
 		assertEquals(List.of("here", "hand"), complete("copy", "H"));
 		assertEquals(List.of("reload"), complete("RE"));
 		assertEquals(List.of(), complete("run", ""));

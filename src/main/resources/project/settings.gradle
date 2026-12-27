@@ -1,0 +1,6 @@
+plugins {
+	// Downloads Java 25 when it isn't there
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'scripts'

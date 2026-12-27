@@ -11,8 +11,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.bukkit.Chunk;
+import org.bukkit.Difficulty;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -24,6 +26,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.NumberConversions;
 
 /** A world that's all air at first. Two with the same name are the same world. */
 final class FakeWorld implements InvocationHandler {
@@ -33,6 +36,11 @@ final class FakeWorld implements InvocationHandler {
 	final List<Entity> entities = new ArrayList<>();
 	/** What all blocks have, like "[facing=east]". */
 	String blockStates = "";
+	/** Everything below this height is stone. */
+	int ground = Integer.MIN_VALUE;
+	Difficulty difficulty = Difficulty.NORMAL;
+	/** By the numbers of the chunk. */
+	BiPredicate<Integer, Integer> isLoaded = (_, _) -> true;
 	private final FakeData data = new FakeData();
 	private final Map<Place, FakeData> chunks = new HashMap<>();
 	/** By the box of 4 by 4 by 4 blocks. All others are plains. */
@@ -74,13 +82,13 @@ final class FakeWorld implements InvocationHandler {
 			case "getWorld" -> world;
 			case "getLocation" -> at(x, y, z);
 			case "getChunk" -> chunk(x >> 4, z >> 4);
-			case "getType" -> blocks.getOrDefault(place, Material.AIR);
+			case "getType" -> type(place);
 			case "setType" -> blocks.put(place, (Material) args[0]) == null ? null : null;
 			case "getBlockData" -> proxy(BlockData.class, (_, _, _) -> "minecraft:"
-					+ blocks.getOrDefault(place, Material.AIR).name().toLowerCase(Locale.ROOT) + blockStates);
-			case "isSolid" -> blocks.getOrDefault(place, Material.AIR) != Material.AIR && !isLiquid(place);
-			case "isPassable" -> blocks.getOrDefault(place, Material.AIR) == Material.AIR || isLiquid(place);
-			case "isLiquid" -> isLiquid(place);
+					+ type(place).name().toLowerCase(Locale.ROOT) + blockStates);
+			case "isSolid" -> isSolid(place);
+			case "isPassable" -> !isSolid(place);
+			case "isLiquid" -> type(place) == Material.WATER;
 			case "getRelative" -> {
 				BlockFace face = (BlockFace) args[0];
 				yield block(x + face.getModX(), y + face.getModY(), z + face.getModZ());
@@ -100,8 +108,21 @@ final class FakeWorld implements InvocationHandler {
 		});
 	}
 
-	private boolean isLiquid(Place place) {
-		return blocks.get(place) == Material.WATER;
+	private Material type(Place place) {
+		return blocks.getOrDefault(place, place.y < ground ? Material.STONE : Material.AIR);
+	}
+
+	private boolean isSolid(Place place) {
+		return type(place) != Material.AIR && type(place) != Material.WATER;
+	}
+
+	private boolean touchesBlocks(BoundingBox box) {
+		for (int x = NumberConversions.floor(box.getMinX()); x < box.getMaxX(); x++) {
+			for (int y = NumberConversions.floor(box.getMinY()); y < box.getMaxY(); y++) {
+				for (int z = NumberConversions.floor(box.getMinZ()); z < box.getMaxZ(); z++) if (isSolid(new Place(x, y, z))) return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -137,6 +158,10 @@ final class FakeWorld implements InvocationHandler {
 				sounds.add(args[1] + " " + args[2] + " " + args[3] + " at " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ());
 				yield null;
 			}
+			case "getDifficulty" -> difficulty;
+			case "isChunkLoaded" -> isLoaded.test((Integer) args[0], (Integer) args[1]);
+			case "hasCollisionsIn" -> touchesBlocks((BoundingBox) args[0]);
+			case "createEntity" -> new FakeEntity(((Class<?>) args[1]).asSubclass(Entity.class), (Location) args[0]).entity();
 			case "getMinHeight" -> -64;
 			case "getMaxHeight" -> 320;
 			case "getBlockAt" -> args[0] instanceof Location at ? block(at.getBlockX(), at.getBlockY(), at.getBlockZ())

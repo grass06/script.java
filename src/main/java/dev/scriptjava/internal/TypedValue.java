@@ -60,8 +60,8 @@ public final class TypedValue {
 	}
 
 	/** For JSON that was read already. */
-	public static TypedValue ofAnswer(String website) {
-		return new TypedValue("The answer of " + website, false);
+	public static TypedValue ofJson(String holder) {
+		return new TypedValue(holder, false);
 	}
 
 	/**
@@ -75,7 +75,7 @@ public final class TypedValue {
 		if (type instanceof Class<?> && wanted.isInstance(value)) return value;
 		Object converted = switch (value) {
 			case Number number when Number.class.isAssignableFrom(wanted) -> toNumber(number, wanted);
-			case String one when onlyText && isList(wanted) -> to(type, List.of(one));
+			case String one when onlyText && (isList(wanted) || wanted.isArray()) -> to(type, List.of(one));
 			case String text when !wanted.isInstance(text) -> fromText(text, wanted);
 			// Of the same enum or record before the script was reloaded.
 			case Enum<?> constant when wanted.isEnum() -> fromText(constant.name(), wanted);

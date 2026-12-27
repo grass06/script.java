@@ -310,7 +310,7 @@ class EditorTest {
 		run("reload", "all");
 		assertEquals("[Goal] goal 10", platform.logged().getLast());
 		run("info", "goal");
-		assertEquals("run_command /script edit settings/Goal", click(steve.messages().indexOf("Click here to change its settings.")));
+		assertEquals("run_command /script settings Goal", click(steve.messages().indexOf("Click here to change its settings.")));
 		run("edit", "settings/goal");
 		assertEquals("settings/Goal.yml", window().title());
 		assertTrue(window().code().endsWith("# How many points you need\ngoal: 10\n"), window().code());

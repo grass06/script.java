@@ -14,10 +14,6 @@ import org.bukkit.entity.Player;
 public final class Form {
 	/** Something to fill in. */
 	sealed interface Field {
-		/** The most that players can type. */
-		int LINE = 256;
-		int TEXT = 4000;
-
 		String name();
 
 		/** What it says next to it. */
@@ -27,9 +23,13 @@ public final class Form {
 		Object read(DialogResponseView sent);
 	}
 
-	record Text(String name, String label, String start, boolean isLong) implements Field {
-		int most() {
-			return isLong ? TEXT : LINE;
+	/** @param most so many letters fit in it */
+	record Text(String name, String label, String start, int most, boolean isLong) implements Field {
+		static final int LINE = 256;
+		static final int LONG = 4000;
+
+		Text(String name, String label, String start, boolean isLong) {
+			this(name, label, start, Math.max(start.length(), isLong ? LONG : LINE), isLong);
 		}
 
 		@Override
@@ -37,7 +37,7 @@ public final class Form {
 			String text = sent.getText(name);
 			if (text == null) return "";
 			String clean = isLong ? text : text.replaceAll("\\R", " ");
-			return clean.length() > most() ? clean.substring(0, most()) : clean;
+			return clean.length() > most ? clean.substring(0, most) : clean;
 		}
 	}
 
@@ -48,17 +48,21 @@ public final class Form {
 		}
 	}
 
-	record Choice(String name, String label, List<String> options) implements Field {
+	/** @param start one of the answers */
+	record Choice(String name, String label, List<String> options, String start) implements Field {
 		/** What the code gets, without colours. */
 		List<String> answers() {
-			return options.stream().map(option -> Script.plain(Script.text(option))).toList();
+			return options.stream().map(Choice::answer).toList();
+		}
+
+		private static String answer(String option) {
+			return Script.plain(Script.text(option));
 		}
 
 		@Override
 		public String read(DialogResponseView sent) {
-			List<String> answers = answers();
 			String chosen = sent.getText(name);
-			return chosen != null && answers.contains(chosen) ? chosen : answers.getFirst();
+			return chosen != null && answers().contains(chosen) ? chosen : start;
 		}
 	}
 
@@ -72,16 +76,25 @@ public final class Form {
 
 	record Button(String text, PlayerThingCallback<Answers> code) {}
 
-	private final ScriptRuntime script;
+	/** What shows a form, and runs the code of its buttons. */
+	interface Owner {
+		void showForm(Player player, Form form);
+
+		void formDone(Player player, TaskCallback code);
+	}
+
+	private final Owner owner;
 	final String title;
 	final List<String> lines = new ArrayList<>();
 	final List<Field> fields = new ArrayList<>();
 	final List<Button> buttons = new ArrayList<>();
 	/** Only for forms with two buttons. */
 	boolean escapePressesLast;
+	/** With more room for each field. */
+	boolean isWide;
 
-	Form(ScriptRuntime script, String title) {
-		this.script = script;
+	Form(Owner owner, String title) {
+		this.owner = owner;
 		this.title = title;
 	}
 
@@ -103,7 +116,12 @@ public final class Form {
 
 	/** Adds a bigger place to type, with more than one line. The answer is {@code answers.text(name)}. */
 	public Form longText(String name, String question) {
-		return add(new Text(name, question, "", true));
+		return longText(name, question, "");
+	}
+
+	/** @param start what's in there already */
+	public Form longText(String name, String question, String start) {
+		return add(new Text(name, question, start, true));
 	}
 
 	/** Adds something to turn on or off: {@code checkbox("pvp", "Allow PvP")}. The answer is {@code answers.checked("pvp")}. */
@@ -124,9 +142,18 @@ public final class Form {
 	/** Like the other one, with the options in a list. */
 	public Form choice(String name, String question, List<String> options) {
 		if (options.isEmpty()) throw new IllegalArgumentException("\"" + name + "\" needs at least one option.");
-		Choice choice = new Choice(name, question, List.copyOf(options));
-		if (choice.answers().stream().distinct().count() < options.size()) {
+		return choice(name, question, options, options.getFirst());
+	}
+
+	/** @param start the option that's chosen already */
+	public Form choice(String name, String question, List<String> options, String start) {
+		Choice choice = new Choice(name, question, List.copyOf(options), Choice.answer(start));
+		List<String> answers = choice.answers();
+		if (answers.stream().distinct().count() < options.size()) {
 			throw new IllegalArgumentException("Two options of \"" + name + "\" are the same.");
+		}
+		if (!answers.contains(choice.start)) {
+			throw new IllegalArgumentException("\"" + choice.start + "\" isn't an option of \"" + name + "\", only " + Plural.list(answers, "and") + ".");
 		}
 		return add(choice);
 	}
@@ -142,7 +169,7 @@ public final class Form {
 		return add(new Slider(name, question, lowest, highest, Math.clamp(start, lowest, highest)));
 	}
 
-	private Form add(Field field) {
+	Form add(Field field) {
 		// It's what Minecraft allows.
 		if (!field.name().matches("[A-Za-z0-9_]+")) {
 			throw new IllegalArgumentException("'" + field.name() + "' can't be a name here. Use letters, numbers and _, like \"amount\".");
@@ -168,12 +195,12 @@ public final class Form {
 	/** Shows it to a player. */
 	public void open(Player player) {
 		if (buttons.isEmpty()) throw new IllegalStateException("This form has no button. Add one with .button(\"Send\", (player, answers) -> ...).");
-		script.showForm(player, this);
+		owner.showForm(player, this);
 	}
 
 	void clicked(Player player, Button button, DialogResponseView sent) {
 		Map<String, Object> answers = new LinkedHashMap<>();
 		for (Field field : fields) answers.put(field.name(), field.read(sent));
-		script.formDone(player, () -> button.code.run(player, new Answers(answers)));
+		owner.formDone(player, () -> button.code.run(player, new Answers(answers)));
 	}
 }

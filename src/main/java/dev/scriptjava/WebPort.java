@@ -37,8 +37,16 @@ import net.kyori.adventure.key.Key;
  * port of its own.
  */
 final class WebPort {
-	/** What a browser gets. */
-	record Answer(int status, String type, byte[] content) {
+	/**
+	 * What a browser gets.
+	 *
+	 * @param stays whether it's always the same at this address, so that nobody has to ask again
+	 */
+	record Answer(int status, String type, byte[] content, boolean stays) {
+		Answer(int status, String type, byte[] content) {
+			this(status, type, content, false);
+		}
+
 		static Answer text(int status, String text) {
 			return new Answer(status, "text/plain; charset=utf-8", text.getBytes(StandardCharsets.UTF_8));
 		}
@@ -166,11 +174,15 @@ final class WebPort {
 
 	/** Gives one answer and closes the door again. The game behind it never hears about it. */
 	private final class Desk extends SimpleChannelInboundHandler<FullHttpRequest> {
+		private boolean wasAsked;
+
 		@Override
 		protected void channelRead0(ChannelHandlerContext context, FullHttpRequest request) {
+			if (wasAsked) return;
+			wasAsked = true;
 			// While someone downloads something, they don't say anything.
 			if (context.pipeline().get(TIMEOUT) != null) context.pipeline().remove(TIMEOUT);
-			context.executor().schedule(() -> context.close(), LONGEST_MINUTES, TimeUnit.MINUTES);
+			context.pipeline().addBefore(context.name(), null, new ReadTimeoutHandler(LONGEST_MINUTES, TimeUnit.MINUTES));
 			if (!request.decoderResult().isSuccess()) {
 				send(context, Answer.text(400, "That isn't a request that a browser would send."));
 				return;
@@ -182,7 +194,8 @@ final class WebPort {
 			FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(answer.status()),
 					Unpooled.wrappedBuffer(answer.content()));
 			response.headers().set(HttpHeaderNames.CONTENT_TYPE, answer.type()).set(HttpHeaderNames.CONTENT_LENGTH, answer.content().length)
-					.set(HttpHeaderNames.CONNECTION, "close");
+					.set("x-content-type-options", "nosniff").set(HttpHeaderNames.CONNECTION, "close");
+			if (answer.stays()) response.headers().set(HttpHeaderNames.CACHE_CONTROL, "public, max-age=31536000, immutable");
 			context.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
 		}
 

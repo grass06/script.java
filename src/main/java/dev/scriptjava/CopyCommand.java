@@ -1,7 +1,5 @@
 package dev.scriptjava;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -141,8 +139,8 @@ final class CopyCommand {
 	}
 
 	private static String code(Location place) {
-		return "new Location(" + world(place.getWorld().getName()) + ", " + number(place.getX()) + ", " + number(place.getY()) + ", "
-				+ number(place.getZ()) + ", " + Math.round(Location.normalizeYaw(place.getYaw())) + ", " + Math.round(place.getPitch()) + ")";
+		return "new Location(" + world(place.getWorld().getName()) + ", " + Plural.number(place.getX()) + ", " + Plural.number(place.getY()) + ", "
+				+ Plural.number(place.getZ()) + ", " + Math.round(Location.normalizeYaw(place.getYaw())) + ", " + Math.round(place.getPitch()) + ")";
 	}
 
 	private static String code(ItemStack item) {
@@ -159,10 +157,6 @@ final class CopyCommand {
 
 	private static String place(Block block) {
 		return block.getX() + ", " + block.getY() + ", " + block.getZ();
-	}
-
-	private static String number(double number) {
-		return BigDecimal.valueOf(number).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
 	}
 
 	/** As text in Java. */

@@ -46,6 +46,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -146,6 +148,50 @@ final class FakePlatform implements Platform {
 		}
 	}
 
+	static final class FakeCamera implements Camera {
+		Location place;
+		boolean there = true;
+		boolean known;
+		boolean allowed = true;
+		boolean watched;
+
+		private FakeCamera(Location place) {
+			this.place = place;
+		}
+
+		/** Like "5.0 101.62 0.0". */
+		String at() {
+			return Math.round(place.getX() * 100) / 100.0 + " " + Math.round(place.getY() * 100) / 100.0 + " " + Math.round(place.getZ() * 100) / 100.0;
+		}
+
+		@Override
+		public boolean isThere() {
+			return there;
+		}
+
+		@Override
+		public boolean isKnown() {
+			return known;
+		}
+
+		@Override
+		public boolean lookThrough() {
+			watched = allowed;
+			return allowed;
+		}
+
+		@Override
+		public void move(Location place) {
+			this.place = place;
+		}
+
+		@Override
+		public void remove() {
+			there = false;
+			watched = false;
+		}
+	}
+
 	static final class KnownCommands extends LinkedHashMap<String, CommandNode<CommandSourceStack>> implements CommandNames.Known {
 		@Override
 		public CommandNode<CommandSourceStack> get(String name) {
@@ -174,6 +220,11 @@ final class FakePlatform implements Platform {
 	final Map<Player, String> things = new HashMap<>();
 	final Map<Player, String> putAway = new HashMap<>();
 	private final Set<Player> withPrizes = new HashSet<>();
+	String apiVersion = "26.4.1.build.91-beta";
+	/** All that there were. */
+	final List<FakeCamera> cameras = new ArrayList<>();
+	boolean noCameras;
+	private final Map<Player, Whereabouts> whereabouts = new HashMap<>();
 	/** Who came through a proxy, and where they went. Null when they're still here. */
 	final Map<Player, String> onNetwork = new HashMap<>();
 	/** What scripts gave them, each on its own. */
@@ -193,6 +244,8 @@ final class FakePlatform implements Platform {
 	/** Who was here before. */
 	final List<OfflinePlayer> gone = new ArrayList<>();
 	final List<String> worlds = new ArrayList<>();
+	/** By name, null when there's none. For all other names there's always a new one. */
+	final Map<String, World> knownWorlds = new HashMap<>();
 	/** Set it for tests that write something into the main world. */
 	Path levelFolder;
 	/** Has the folders of the plugin. Set it for tests that read files. */
@@ -217,6 +270,7 @@ final class FakePlatform implements Platform {
 	/** What players have on their screens. */
 	final Map<Player, Form> forms = new HashMap<>();
 	final Map<Player, CodeWindow> windows = new HashMap<>();
+	private final Websites websites = new Websites(this);
 	int refreshes;
 	/** When set, async work waits for {@link #finishAsync}. */
 	boolean deferAsync;
@@ -440,7 +494,7 @@ final class FakePlatform implements Platform {
 
 	@Override
 	public World world(String name) {
-		return fakeWorld(name);
+		return knownWorlds.containsKey(name) ? knownWorlds.get(name) : fakeWorld(name);
 	}
 
 	@Override
@@ -464,6 +518,16 @@ final class FakePlatform implements Platform {
 	@Override
 	public String gameFile(String path) {
 		return gameFiles.get(path);
+	}
+
+	@Override
+	public String apiVersion() {
+		return apiVersion;
+	}
+
+	@Override
+	public String ownVersion() {
+		return "1.5.0";
 	}
 
 	@Override
@@ -503,6 +567,11 @@ final class FakePlatform implements Platform {
 	}
 
 	@Override
+	public Websites websites() {
+		return websites;
+	}
+
+	@Override
 	public void showForm(Player player, Form form) {
 		forms.put(player, form);
 	}
@@ -532,9 +601,12 @@ final class FakePlatform implements Platform {
 	}
 
 	@Override
-	public <E extends LivingEntity> E spawnMob(Location place, Class<E> type, Consumer<? super E> prepare) {
+	public <E extends LivingEntity> E spawnMob(Location place, Class<E> type, SpawnReason reason, Consumer<? super E> prepare) {
 		E mob = spawn(place, type, prepare);
-		fire(new EntityAddToWorldEvent(mob, place.getWorld()));
+		CreatureSpawnEvent event = new CreatureSpawnEvent(mob, reason);
+		fire(event);
+		if (event.isCancelled()) mob.remove();
+		else fire(new EntityAddToWorldEvent(mob, place.getWorld()));
 		return mob;
 	}
 
@@ -665,6 +737,24 @@ final class FakePlatform implements Platform {
 		String now = things.get(player);
 		boolean hasPrizes = withPrizes.remove(player) && !now.equals("nothing");
 		things.put(player, putAway.remove(player) + (hasPrizes ? " and " + now : ""));
+	}
+
+	@Override
+	public Camera camera(Player player, Location place) {
+		if (noCameras) throw new IllegalArgumentException("World unloaded");
+		FakeCamera camera = new FakeCamera(place);
+		cameras.add(camera);
+		return camera;
+	}
+
+	@Override
+	public Whereabouts whereabouts(Player player) {
+		return whereabouts.get(player);
+	}
+
+	@Override
+	public void keepWhereabouts(Player player, Whereabouts before) {
+		whereabouts.put(player, before);
 	}
 
 	@Override

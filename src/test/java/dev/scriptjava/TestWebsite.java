@@ -15,7 +15,11 @@ import java.util.concurrent.Executors;
 /** A website on this computer, that gives the answers a test wants. */
 public final class TestWebsite implements AutoCloseable {
 	/** @param headers names and values, one after the other */
-	public record Answer(int status, String text, String... headers) {}
+	public record Answer(int status, byte[] content, String... headers) {
+		public Answer(int status, String text, String... headers) {
+			this(status, text.getBytes(StandardCharsets.UTF_8), headers);
+		}
+	}
 
 	/** What someone sent. */
 	public record Request(String method, String path, String text, Map<String, List<String>> headers) {}
@@ -49,6 +53,10 @@ public final class TestWebsite implements AutoCloseable {
 		page(path, _ -> new Answer(200, text));
 	}
 
+	public void page(String path, byte[] content) {
+		page(path, _ -> new Answer(200, content));
+	}
+
 	public void page(String path, Page page) {
 		pages.put(path, page);
 	}
@@ -61,9 +69,8 @@ public final class TestWebsite implements AutoCloseable {
 			Page page = pages.getOrDefault(exchange.getRequestURI().getPath(), _ -> new Answer(404, "<html>Not here</html>"));
 			Answer answer = page.answer(request);
 			for (int i = 0; i < answer.headers.length; i += 2) exchange.getResponseHeaders().add(answer.headers[i], answer.headers[i + 1]);
-			byte[] bytes = answer.text.getBytes(StandardCharsets.UTF_8);
-			exchange.sendResponseHeaders(answer.status, bytes.length == 0 ? -1 : bytes.length);
-			if (bytes.length > 0) exchange.getResponseBody().write(bytes);
+			exchange.sendResponseHeaders(answer.status, answer.content.length == 0 ? -1 : answer.content.length);
+			if (answer.content.length > 0) exchange.getResponseBody().write(answer.content);
 		} catch (IOException e) {
 			throw e;
 		} catch (Exception e) {

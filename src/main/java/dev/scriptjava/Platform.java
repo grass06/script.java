@@ -25,6 +25,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -105,6 +106,12 @@ interface Platform {
 	/** The text of a file that's in Minecraft itself, like "version.json". Null when there's none. */
 	String gameFile(String path);
 
+	/** What the server can do, like "26.4.1.build.91-beta". */
+	String apiVersion();
+
+	/** The version of script.java. */
+	String ownVersion();
+
 	/** When the server started. */
 	long startMillis();
 
@@ -130,6 +137,9 @@ interface Platform {
 	 */
 	boolean setArmor(ItemStack item, NamespacedKey look);
 
+	/** The web pages of all scripts. */
+	Websites websites();
+
 	void showForm(Player player, Form form);
 
 	void showCode(Player player, CodeWindow window);
@@ -144,7 +154,7 @@ interface Platform {
 	<E extends Entity> E spawn(Location place, Class<E> type, Consumer<? super E> prepare);
 
 	/** Like the other one, but with what the game gives to mobs like that, for example the bow of a skeleton. */
-	<E extends LivingEntity> E spawnMob(Location place, Class<E> type, Consumer<? super E> prepare);
+	<E extends LivingEntity> E spawnMob(Location place, Class<E> type, SpawnReason reason, Consumer<? super E> prepare);
 
 	/** Everything of this type in the loaded parts of all worlds. */
 	<E extends Entity> List<E> entities(Class<E> type);
@@ -218,6 +228,15 @@ interface Platform {
 
 	/** Brings a player back to how they were when their things were put away. */
 	void giveBack(Player player);
+
+	/** Something that a player can look through. Others don't see it. */
+	Camera camera(Player player, Location place);
+
+	/** Where a player was before a cutscene, also when a crash ended that. Null when there's nothing to go back to. */
+	Whereabouts whereabouts(Player player);
+
+	/** Keeps it in the player's own data. Null to forget it. */
+	void keepWhereabouts(Player player, Whereabouts before);
 
 	/** @return false when the player didn't come through a proxy */
 	boolean sendToServer(Player player, String server);

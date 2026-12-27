@@ -346,7 +346,10 @@ public final class Game implements ForwardingAudience {
 		if (story != null) story.cancel();
 		story = null;
 		// The dead have nothing yet. See isBack().
-		for (Player player : everyone()) if (!player.isDead()) script.platform().clearForPrizes(player);
+		for (Player player : everyone()) {
+			Cutscene.stop(player);
+			if (!player.isDead()) script.platform().clearForPrizes(player);
+		}
 		script.steps(null, () -> {
 			try {
 				if (winner != null && teams.isEmpty() && onWin != null) onWin.run(winner);
