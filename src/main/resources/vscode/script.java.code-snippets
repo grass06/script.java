@@ -1,0 +1,17 @@
+{
+	"A new script": {
+		"scope": "java",
+		"prefix": "script",
+		"isFileTemplate": true,
+		"description": "A new script for script.java",
+		"body": [
+			"public class ${TM_FILENAME_BASE/^-+//} extends Script {",
+			"\t@Override",
+			"\tpublic void load() {",
+			"\t\t$0",
+			"\t}",
+			"}",
+			""
+		]
+	}
+}

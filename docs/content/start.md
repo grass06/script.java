@@ -477,6 +477,7 @@ You also need it for these commands. `/sj` works too.
 | `/script edit <script> [line]` | Opens a script in the game. See [edit scripts in the game](#edit-scripts-in-the-game). |
 | `/script settings <script>` | Opens [the settings](script.md#settings) of a script in a window in the game |
 | `/script project` | Makes a project for IntelliJ IDEA or VS Code. See [autocomplete](#autocomplete). |
+| `/script vscode` | Opens VS Code on a web page, with all your scripts in it. See [vs code in the browser](#vs-code-in-the-browser). |
 | `/script copy <what>` | Gives you the code for a place, an item, a block or an area. See [copy from the game](#copy-from-the-game). |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game. See [find an event](events.md#find-an-event). |
 | `/script item <name> [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
@@ -516,6 +517,46 @@ The Tab key goes to the next button there. Type 4 spaces instead: in the file th
 In the chat you can click on an error, and then that line opens.
 
 At first nobody can use it, for the same reason as [`/script run`](#try-code): change [`operators-can-run-code`](#settings), or give someone the permission `script.run`.
+
+## vs code in the browser
+
+<!-- search: vscode visual studio code web page website port ide intellij code-server online link https certificate ssl hsts domain ip numbers safe autocomplete suggestions explanations write edit host memory linux -->
+
+`/script vscode` opens VS Code on a web page, with all your scripts in it. It runs on your server, so you don't have to install or copy anything. When you save there, the script loads again.
+
+It shows what you can type, explains it, and puts a red line under mistakes. It knows which classes script.java imports for you, so you don't need `import` lines for those.
+
+| You type | What it does |
+|---|---|
+| `/script vscode` | Starts it, and gives you a link. When it's on already, you get the link again. |
+| `/script vscode stop` | Turns it off |
+
+Your server needs a few things for that:
+
+- **Linux.** Most hosts have it. On Windows, use [`/script project`](#autocomplete).
+- **One more open port.** Many hosts have a page where you can add one. Write its number at [`vscode-port`](#settings), and use `/script reload all`.
+- **1.5 GB of memory** that Minecraft doesn't take. When there's less, the command says so.
+- **1 GB on the disk.** The first time it downloads 280 MB. Later it takes about 600 MB.
+
+Some hosts don't allow other programs next to Minecraft, so ask yours when you aren't sure.
+
+For a new script, make a file like `Shop.java` in the folder `scripts`. Then type `script` and press Enter, and there's an empty script to start from.
+
+Keep the link for yourself. With it, anyone can change your scripts, and those can do anything on the computer your server runs on. Each time it starts, there's a new link.
+
+The page uses https, so others in your network can't read along. Your browser warns you first, because your server made the certificate for that itself, and browsers only know official ones. Click on "Advanced", and then on "Continue" or "Proceed". The browser remembers it for a while. Do this at home and not in a public Wi-Fi, because there the warning can also mean that someone is in between.
+
+The link has the address of your server as numbers, like `203.0.113.7`. With a name like `node5.example.com` there's often no "Continue", because many hosts tell browsers to only accept official certificates for their names (that's called HSTS). For a link in the console, your server asks [checkip.amazonaws.com](https://checkip.amazonaws.com) for its own numbers.
+
+Does your server have its own domain, and a certificate for it? Put both files in the folder `vscode`, with the names that [Let's Encrypt](https://letsencrypt.org) gives them: `fullchain.pem` and `privkey.pem`. When VS Code starts again, the link has the name that you join with, and there's no warning any more. On an iPad it only works like this.
+
+It goes off together with the server, and when nobody had it open for 30 minutes. Everything it needs is in the folder `vscode` of your server. You can delete that when you don't use it any more.
+
+Do you know IntelliJ IDEA better? That one can't run on a web page any more, but VS Code can have its shortcuts. Install the extension [IntelliJ IDEA Keybindings](https://open-vsx.org/extension/k--kato/intellij-idea-keybindings) there.
+
+What gets downloaded is [code-server](https://github.com/coder/code-server), which is VS Code for a browser, and [the extension for Java](https://open-vsx.org/extension/redhat/java) by Red Hat. Both are free and open source.
+
+At first nobody can use the command, for the same reason as [`/script run`](#try-code): change [`operators-can-run-code`](#settings), or give someone the permission `script.run`. The console always can.
 
 ## scripts from a website
 
@@ -585,10 +626,11 @@ These are for script.java itself. They're in `plugins/script.java/config.yml`. U
 | Setting | What it does |
 |---|---|
 | `reload-on-save` | With `true`, scripts load by themselves when you save them. With `false` you use `/script reload` for that. |
-| `operators-can-run-code` | With `true`, every operator can use [`/script run`](#try-code), [`/script edit`](#edit-scripts-in-the-game), `/script settings` and [`/script get`](#scripts-from-a-website). Only do this when you trust all of them with the computer your server runs on. |
+| `operators-can-run-code` | With `true`, every operator can use [`/script run`](#try-code), [`/script edit`](#edit-scripts-in-the-game), `/script settings`, [`/script get`](#scripts-from-a-website) and [`/script vscode`](#vs-code-in-the-browser). Only do this when you trust all of them with the computer your server runs on. |
 | `backups` | How many [backups of the variables](variables.md#backups) there are. A new one is made every day, and the oldest one goes away. With 0 there are none. |
 | `money` | How [money](players.md#money) looks, like `$<amount>` or `<amount> coins` |
 | `pack-required`, `web-port` and `web-address` | [How players get your pictures and sounds](textures.md#how-players-get-it), and where [your web pages](server.md#your-own-web-pages) are |
+| `vscode-port` | The port for [VS Code in the browser](#vs-code-in-the-browser) |
 | `look-for-updates` | With `true`, script.java asks its page on Hangar once a day whether there's a new version, and tells the console and admins. It never installs anything. |
 | `libraries` | Which [libraries](script.md#libraries) scripts can use. They're downloaded by themselves. |
 
@@ -616,6 +658,8 @@ The words for times are also the ones that [`timeText`](time.md#cooldown) uses i
 <!-- search: ide intellij idea vscode visual studio code eclipse editor gradle suggestions project explanations -->
 
 Any text editor works. An IDE also shows you what you can type, explains it and finds mistakes while you write. [IntelliJ IDEA](https://www.jetbrains.com/idea/) is a good one, or [VS Code](https://code.visualstudio.com) with its extensions for Java and Gradle. Both are free.
+
+Your server can also run VS Code itself, and then you only need a browser. See [vs code in the browser](#vs-code-in-the-browser). For an IDE on your own computer:
 
 - Use `/script project`. Then the folder `plugins/script.java` is a project.
 - Is the server on another computer? Copy that folder to yours.

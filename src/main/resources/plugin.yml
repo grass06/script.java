@@ -17,5 +17,5 @@ permissions:
     description: Manage scripts and see their errors.
     default: op
   script.run:
-    description: Run code with /script run, and change scripts with /script edit and /script get. Code can do anything on the server's computer.
+    description: Run code with /script run, and change scripts with /script edit, /script get and /script vscode. Code can do anything on the server's computer.
     default: false

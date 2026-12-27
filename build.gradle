@@ -32,6 +32,10 @@ configurations {
 	serverPlugins {
 		transitive = false
 	}
+	// The compiler that VS Code uses for Java, for a test.
+	editorCompiler {
+		transitive = false
+	}
 }
 
 // The oldest supported version, so nothing newer gets used by accident.
@@ -60,6 +64,7 @@ dependencies {
 	testImplementation 'net.luckperms:api:5.4'
 	// And one that uses a library.
 	testImplementation 'net.objecthunter:exp4j:0.4.8'
+	editorCompiler 'org.eclipse.jdt:ecj:3.47.0'
 }
 
 java {
@@ -111,14 +116,18 @@ jar {
 	manifest {
 		// Tells Paper the plugin needs no remapping.
 		attributes 'paperweight-mappings-namespace': 'mojang'
+		// VS Code starts it with this jar, see EditorImports.
+		attributes 'Premain-Class': 'dev.scriptjava.internal.EditorImports'
 	}
 }
 
 // Tests compile scripts themselves, so they need to know their own classpath.
 tasks.withType(Test).configureEach {
 	def testClasspath = sourceSets.test.runtimeClasspath
+	def editorCompiler = configurations.editorCompiler
 	doFirst {
 		systemProperty 'scriptjava.testClasspath', testClasspath.asPath
+		systemProperty 'scriptjava.editorCompiler', editorCompiler.asPath
 	}
 }
 

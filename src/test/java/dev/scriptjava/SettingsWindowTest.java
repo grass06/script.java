@@ -98,7 +98,7 @@ class SettingsWindowTest {
 		manager = new ScriptManager(scripts, folder.resolve("shared"), folder.resolve("settings"), COMPILER, platform,
 				new ErrorReporter(platform, () -> 0), getClass().getClassLoader(), ScriptFolderTest.noLibraries(platform));
 		Settings settings = new Settings(() -> YamlConfiguration.loadConfiguration(folder.resolve("config.yml").toFile()));
-		command = new AdminCommand(manager, platform, settings, _ -> {}, folder);
+		command = new AdminCommand(manager, platform, settings, _ -> {}, (_, _) -> {}, folder);
 		manager.loadAll();
 	}
 

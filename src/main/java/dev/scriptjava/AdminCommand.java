@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -26,7 +27,7 @@ import org.bukkit.inventory.ItemStack;
 
 /** The /script command. */
 final class AdminCommand implements TabExecutor {
-	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "copy", "events", "item", "enchant", "mob", "run", "save");
+	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "run", "save");
 	/** So many things show in /script info. */
 	private static final int MOST_USES = 8;
 	private static final int MOST_SCRIPTS = 20;
@@ -35,18 +36,24 @@ final class AdminCommand implements TabExecutor {
 	private final Platform platform;
 	private final Settings settings;
 	private final Consumer<CommandSender> saveVariables;
+	private final BiConsumer<String, CommandSender> vscode;
 	private final CopyCommand copy;
 	private final EventsCommand events;
 	private final GetCommand get;
 	private final Editor editor;
 	private final IdeProject project;
 
-	/** @param folder where everything of script.java is */
-	AdminCommand(ScriptManager scripts, Platform platform, Settings settings, Consumer<CommandSender> saveVariables, Path folder) {
+	/**
+	 * @param vscode does /script vscode with what's behind it
+	 * @param folder where everything of script.java is
+	 */
+	AdminCommand(ScriptManager scripts, Platform platform, Settings settings, Consumer<CommandSender> saveVariables,
+			BiConsumer<String, CommandSender> vscode, Path folder) {
 		this.scripts = scripts;
 		this.platform = platform;
 		this.settings = settings;
 		this.saveVariables = saveVariables;
+		this.vscode = vscode;
 		copy = new CopyCommand(platform);
 		events = new EventsCommand(platform);
 		get = new GetCommand(scripts, platform, folder);
@@ -98,6 +105,9 @@ final class AdminCommand implements TabExecutor {
 				else editor.openSettings(rest, sender);
 			}
 			case "project" -> project.run(sender);
+			case "vscode" -> {
+				if (checkCanRunCode(sender)) vscode.accept(rest, sender);
+			}
 			case "copy" -> copy.run(rest.toLowerCase(Locale.ROOT), sender);
 			case "events" -> events.run(sender);
 			case "item" -> giveItem(sender, args);
@@ -240,6 +250,7 @@ final class AdminCommand implements TabExecutor {
 		help(sender, "edit <script> [line]", "change a script in a window in the game");
 		help(sender, "settings <script>", "change its settings in a window in the game");
 		help(sender, "project", "make a project for IntelliJ IDEA or VS Code");
+		help(sender, "vscode [stop]", "open VS Code on a web page");
 		help(sender, "copy <here|hand|block|area>", "get the code for something in the game");
 		help(sender, "events", "see which events happen while you do something");
 		help(sender, "item <name> [player]", "give someone an item that a script made");
@@ -382,6 +393,7 @@ final class AdminCommand implements TabExecutor {
 			}
 			case "settings" -> options.addAll(names(file -> scripts.hasSettings(file.name())));
 			case "example" -> options.addAll(BundledScripts.all().keySet());
+			case "vscode" -> options.add("stop");
 			case "copy" -> options.addAll(CopyCommand.THINGS);
 			case "item" -> {
 				return completeWords(args, ScriptItem.ALL.names(), playerNames());

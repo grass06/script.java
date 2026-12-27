@@ -1,0 +1,41 @@
+{
+	"workbench.colorTheme": "Dark Modern",
+	"workbench.colorCustomizations": {
+		"activityBar.activeBorder": "#4DCDA4",
+		"activityBarBadge.background": "#4DCDA4",
+		"activityBarBadge.foreground": "#0B1210",
+		"badge.background": "#4DCDA4",
+		"badge.foreground": "#0B1210",
+		"button.background": "#4DCDA4",
+		"button.foreground": "#0B1210",
+		"button.hoverBackground": "#6FDDB9",
+		"editorCursor.foreground": "#4DCDA4",
+		"focusBorder": "#4DCDA4",
+		"progressBar.background": "#4DCDA4",
+		"tab.activeBorderTop": "#4DCDA4",
+		"textLink.foreground": "#4DCDA4"
+	},
+	"workbench.startupEditor": "none",
+	"workbench.secondarySideBar.defaultVisibility": "hidden",
+	"editor.insertSpaces": false,
+	"files.autoSave": "off",
+	"chat.disableAIFeatures": true,
+	"telemetry.telemetryLevel": "off",
+	"redhat.telemetry.enabled": false,
+	"extensions.autoCheckUpdates": false,
+	"extensions.autoUpdate": false,
+	"java.help.firstView": "none",
+	"java.help.showReleaseNotes": false,
+	"java.compile.nullAnalysis.mode": "disabled",
+	"java.templates.newFile.enabled": false,
+	"java.completion.filteredTypes": [
+		"net.minecraft.*",
+		"org.bukkit.craftbukkit.*",
+		"java.awt.*",
+		"com.sun.*",
+		"sun.*",
+		"jdk.*",
+		"org.graalvm.*",
+		"io.micrometer.shaded.*"
+	]
+}

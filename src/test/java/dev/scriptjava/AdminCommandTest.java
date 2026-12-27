@@ -39,6 +39,7 @@ class AdminCommandTest {
 	private final FakePlatform platform = new FakePlatform();
 	private final FakeSender steve = FakeSender.player("Steve");
 	private final List<CommandSender> saves = new ArrayList<>();
+	private final List<String> vscode = new ArrayList<>();
 	private final YamlConfiguration config = new YamlConfiguration();
 	private int configReads;
 	private ScriptManager manager;
@@ -58,7 +59,7 @@ class AdminCommandTest {
 		command = new AdminCommand(manager, platform, new Settings(() -> {
 			configReads++;
 			return config;
-		}), saves::add, settingsFolder);
+		}), saves::add, (typed, who) -> vscode.add(who.getName() + " " + typed), settingsFolder);
 	}
 
 	/** Otherwise their mobs and items are still there in the next test. */
@@ -89,6 +90,7 @@ class AdminCommandTest {
 				"/script edit <script> [line] - change a script in a window in the game",
 				"/script settings <script> - change its settings in a window in the game",
 				"/script project - make a project for IntelliJ IDEA or VS Code",
+				"/script vscode [stop] - open VS Code on a web page",
 				"/script copy <here|hand|block|area> - get the code for something in the game",
 				"/script events - see which events happen while you do something",
 				"/script item <name> [player] - give someone an item that a script made",
@@ -97,7 +99,7 @@ class AdminCommandTest {
 				"/script run <code> - run some Java right away",
 				"/script save - save the variables now"), steve.messages());
 		run("dance");
-		assertEquals(40, steve.messages().size());
+		assertEquals(42, steve.messages().size());
 	}
 
 	@Test
@@ -240,13 +242,17 @@ class AdminCommandTest {
 		assertEquals(no, steve.messages().getLast());
 		run("get", "https://127.0.0.1/Shop.java");
 		assertEquals(no, steve.messages().getLast());
+		run("vscode");
+		assertEquals(no, steve.messages().getLast());
 
 		config.set("operators-can-run-code", false);
 		run("reload", "all");
 		for (FakeSender allowed : List.of(FakeSender.console(), FakeSender.player("Alex", "script.run"))) {
 			command.onCommand(allowed.sender(), null, "script", new String[] {"RUN", "1 + 3"});
 			assertEquals(List.of("= 4"), allowed.messages());
+			command.onCommand(allowed.sender(), null, "script", new String[] {"vscode", "Stop"});
 		}
+		assertEquals(List.of("CONSOLE Stop", "Alex Stop"), vscode);
 	}
 
 	@Test
@@ -420,7 +426,8 @@ class AdminCommandTest {
 
 	@Test
 	void completesSubcommandsAndScripts() {
-		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "copy", "events", "item", "enchant", "mob", "run", "save"), complete(""));
+		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "run", "save"), complete(""));
+		assertEquals(List.of("stop"), complete("vscode", ""));
 		assertEquals(List.of("here", "hand"), complete("copy", "H"));
 		assertEquals(List.of("reload"), complete("RE"));
 		assertEquals(List.of(), complete("run", ""));

@@ -5,6 +5,7 @@ import dev.scriptjava.internal.ScriptCompiler;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -43,6 +44,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 	private PackFolder pack;
 	private WebPages pages;
 	private PackDelivery delivery;
+	private VsCode vscode;
 
 	@Override
 	public void onEnable() {
@@ -83,7 +85,10 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) PlaceholderApi.connect(getPluginMeta().getVersion());
 		PlayerMoney.own = new OwnBank(settings::money);
 		if (getServer().getPluginManager().isPluginEnabled("Vault")) VaultBank.connect();
-		getCommand("script").setExecutor(new AdminCommand(scripts, platform, settings, this::saveVariables, getDataPath()));
+		vscode = new VsCode(new VsCodeFolder(Path.of("").toAbsolutePath(), getDataPath().toAbsolutePath(), getFile().toPath().toAbsolutePath(), compiler::jars,
+				getPluginMeta().getVersion(), System.getProperty("os.name"), System.getProperty("os.arch"), VsCodeFolder.DOWNLOADS),
+				platform, settings, VsCode::freeMemory, ProcessBuilder::start, new ServerAddress(InetAddress::getAllByName, ServerAddress.WEBSITE));
+		getCommand("script").setExecutor(new AdminCommand(scripts, platform, settings, this::saveVariables, vscode::run, getDataPath()));
 		getServer().getPluginManager().registerEvents(this, this);
 		getServer().getPluginManager().registerEvents(new BlockVariables(code -> getServer().getScheduler().runTask(this, code)), this);
 		getServer().getPluginManager().registerEvents(new Worlds(), this);
@@ -201,6 +206,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		if (Script.vars.isDirty()) save();
 		Discord.finish(LAST_WORDS);
 		pages.close();
+		vscode.close();
 		compiler.close();
 	}
 }

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -71,14 +72,38 @@ final class WebPages {
 	 * @return null when nobody knows it
 	 */
 	String address(InetSocketAddress joined) {
-		String own = settings.webAddress();
-		if (!own.isEmpty()) return own.contains("://") ? own : "http://" + own;
+		if (!settings.webAddress().isEmpty()) return withStart(settings.webAddress());
+		String host = host(joined);
+		return host == null ? null : "http://" + host + ":" + (settings.webPort() == 0 ? joined.getPort() : settings.webPort());
+	}
+
+	/**
+	 * Only the server without a port, like "play.example.com", for something that has another port.
+	 *
+	 * @param own what's in the settings, or empty
+	 * @param joined the address that someone wrote in their list of servers. It may be null
+	 * @return null when nobody knows it
+	 */
+	static String host(String own, InetSocketAddress joined) {
+		if (own.isEmpty()) return host(joined);
+		try {
+			return URI.create(withStart(own)).getHost();
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	private static String withStart(String own) {
+		return own.contains("://") ? own : "http://" + own;
+	}
+
+	private static String host(InetSocketAddress joined) {
 		if (joined == null) return null;
 		// Some proxies and mods write more behind it, and so does the game itself since 26.4.
 		String host = joined.getHostString().split("[\0?]", 2)[0];
 		if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
 		if (!NORMAL_NAME.matcher(host).matches()) return null;
-		return "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + (settings.webPort() == 0 ? joined.getPort() : settings.webPort());
+		return host.contains(":") ? "[" + host + "]" : host;
 	}
 
 	/** The address of a resource pack. It's another one for every pack. */

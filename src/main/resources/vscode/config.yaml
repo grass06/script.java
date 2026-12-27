@@ -1,0 +1,2 @@
+# script.java tells VS Code everything when it starts. Without this file, VS Code would make one with another password.
+auth: password

@@ -15,6 +15,7 @@ final class Settings {
 	private volatile boolean packRequired;
 	private volatile int webPort;
 	private volatile String webAddress = "";
+	private volatile int vscodePort;
 	private volatile boolean looksForUpdates;
 	private Runnable whenRead = () -> {};
 
@@ -33,6 +34,7 @@ final class Settings {
 		packRequired = config.getBoolean("pack-required");
 		webPort = config.getInt("web-port");
 		webAddress = config.getString("web-address", "").strip().replaceAll("/+$", "");
+		vscodePort = config.getInt("vscode-port");
 		looksForUpdates = config.getBoolean("look-for-updates");
 		whenRead.run();
 	}
@@ -80,6 +82,11 @@ final class Settings {
 	/** The address for that, like "play.example.com:25565". Empty for the one that players joined with. */
 	String webAddress() {
 		return webAddress;
+	}
+
+	/** Where VS Code is, for /script vscode. */
+	int vscodePort() {
+		return vscodePort;
 	}
 
 	/** Whether it asks once a day if there's a new version of script.java. */

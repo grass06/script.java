@@ -1,0 +1,6 @@
+{
+	"LOGIN_BELOW": "Use the link that /script vscode shows you.",
+	"LOGIN_USING_ENV_PASSWORD": "<script>\nconst password = location.hash.slice(1)\nif (password) addEventListener(\"DOMContentLoaded\", () => {\n\thistory.replaceState(null, \"\", location.pathname + location.search)\n\tdocument.querySelector(\".password\").value = password\n\tdocument.querySelector(\".login-form\").submit()\n})\n</script>",
+	"PASSWORD_PLACEHOLDER": "What's behind the # in the link",
+	"SUBMIT": "OPEN"
+}

@@ -34,7 +34,12 @@ public final class TestWebsite implements AutoCloseable {
 	public final List<Request> requests = new CopyOnWriteArrayList<>();
 
 	public TestWebsite() throws IOException {
-		server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+		this(0);
+	}
+
+	/** @param port 0 for one that nobody uses */
+	public TestWebsite(int port) throws IOException {
+		server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
 		server.setExecutor(Executors.newCachedThreadPool(code -> {
 			Thread thread = new Thread(code, "Test website");
 			thread.setDaemon(true);

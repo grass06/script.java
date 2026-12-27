@@ -41,6 +41,7 @@ public final class ScriptCompiler implements AutoCloseable {
 
 	private final JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
 	private final List<Path> classpath;
+	private volatile List<Path> jars;
 	/** Shared by all compiles, so that the jars are only opened once. */
 	private StandardJavaFileManager files;
 	/** The answers. Every script asks the same, and looking through all jars takes longer than the rest of the compiler's work. */
@@ -48,7 +49,8 @@ public final class ScriptCompiler implements AutoCloseable {
 
 	public ScriptCompiler(List<Path> classpath) {
 		this.classpath = List.copyOf(classpath);
-		files = open(classpath);
+		jars = this.classpath;
+		files = open(jars);
 	}
 
 	private StandardJavaFileManager open(List<Path> jars) {
@@ -64,9 +66,15 @@ public final class ScriptCompiler implements AutoCloseable {
 	}
 
 	/** From now on, code can also use what's in these. It replaces the ones from the last time. */
-	public synchronized void useAlso(Collection<Path> jars) {
+	public synchronized void useAlso(Collection<Path> more) {
 		close();
-		files = open(Stream.concat(classpath.stream(), jars.stream()).toList());
+		jars = Stream.concat(classpath.stream(), more.stream()).toList();
+		files = open(jars);
+	}
+
+	/** What code can use now. */
+	public List<Path> jars() {
+		return jars;
 	}
 
 	/** Whether this Java has a compiler: a JDK does, a JRE doesn't. */

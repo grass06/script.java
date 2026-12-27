@@ -4,10 +4,10 @@
 # With false you use /script reload for that.
 reload-on-save: true
 
-# Whether every operator can use /script run <code>, /script edit <script> and
-# /script get <link>. Careful: that code can do anything on the computer the
-# server runs on, like reading and deleting files. For one player there's the
-# permission script.run.
+# Whether every operator can use /script run <code>, /script edit <script>,
+# /script get <link> and /script vscode. Careful: that code can do anything on the
+# computer the server runs on, like reading and deleting files. For one player
+# there's the permission script.run.
 operators-can-run-code: false
 
 # The variables of scripts are copied to the folder "backups" once a day. This
@@ -31,6 +31,10 @@ web-port: 0
 # players don't join the server itself, for example with a proxy like Velocity.
 # Then it's the address where the server itself can be reached.
 web-address: ""
+
+# The port of the web page that /script vscode opens. It can't be the one of the game,
+# and your host has to open it. Many hosts have a page where you can add a port.
+vscode-port: 8080
 
 # Whether script.java asks hangar.papermc.io once a day if there's a new version,
 # and tells the console and admins about it. It never installs anything.

@@ -22,6 +22,8 @@ public class Welcome extends Script {
   are gone. If the new one has a mistake, the old one keeps running.
 - **Errors tell you where.** You see the file and the line in the console and in the chat.
 - **You can write in the game.** `/script edit` opens a script in a window, without a mod. It keeps the old versions.
+- **Or in your browser.** `/script vscode` opens VS Code on a web page. It runs on your server, and shows what you can
+  type and what's wrong.
 - **Commands check what players type.** With `"<player> <amount>"` they get suggestions, and see what's wrong when they
   mistype. `"<targets> <location>"` works like in Minecraft's own commands, with `@e` and `~ ~ ~`.
 - **Code can wait.** Between two lines you can `pause(seconds(3))`, or ask a player something and go on with the answer.
@@ -97,6 +99,7 @@ You need the permission `script.admin` for these. Operators have it. `/sj` works
 | `/script edit <script> [line]` | Opens a script in a window in the game. Only for people who can use `/script run`. |
 | `/script settings <script>` | Opens the settings of a script in a window in the game. Only for people who can use `/script run`. |
 | `/script project` | Makes a project for IntelliJ IDEA or VS Code, with autocomplete for everything that scripts can use |
+| `/script vscode [stop]` | Opens VS Code on a web page. Your server needs Linux and one more open port for that. Only for people who can use `/script run`. |
 | `/script copy <here\|hand\|block\|area>` | Gives you the code for a place, an item, a block or an area in the game |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game |
 | `/script item <name> [player]` | Gives someone an item that a script made |

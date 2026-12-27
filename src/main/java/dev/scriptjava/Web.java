@@ -15,11 +15,15 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongConsumer;
 
 /** Talks to websites. The thread waits until they answer, so it can't be the main one. */
 final class Web {
@@ -70,6 +74,37 @@ final class Web {
 		HttpResponse<byte[]> answer = send(request, BodyHandlers.ofByteArray());
 		check(answer, new String(answer.body(), StandardCharsets.UTF_8));
 		return answer.body();
+	}
+
+	/**
+	 * Saves a big file. That can take as long as it wants, as long as more of it comes.
+	 *
+	 * @param progress gets how many bytes there are, once a second
+	 */
+	static void file(HttpRequest request, Path file, LongConsumer progress) throws IOException, InterruptedException {
+		String host = request.uri().getHost();
+		CompletableFuture<HttpResponse<Path>> answer = Tools.CLIENT.sendAsync(request, BodyHandlers.ofFile(file,
+				StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING));
+		long bytes = 0;
+		try {
+			for (int quiet = 0; quiet < SECONDS; quiet++) {
+				try {
+					check(answer.get(1, TimeUnit.SECONDS), "");
+					return;
+				} catch (TimeoutException e) {
+					long now = Files.exists(file) ? Files.size(file) : 0;
+					if (now == bytes) continue;
+					bytes = now;
+					quiet = 0;
+					progress.accept(bytes);
+				}
+			}
+			throw new WebException(host + " takes too long to answer.", 0);
+		} catch (ExecutionException e) {
+			throw new WebException(noAnswer(host, e.getCause()), 0);
+		} finally {
+			answer.cancel(true);
+		}
 	}
 
 	private static void check(HttpResponse<?> answer, String text) {

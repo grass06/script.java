@@ -227,6 +227,7 @@ website("/apply", visit -> {
 - Put `escape` around what players wrote, like in the chat, and never use it in `.html`.
 - The code runs on the server's main thread. When a lot of people want to see something, they wait, and the game goes first.
 - The addresses start with `http://`, so some browsers ask first whether you really want to open them.
+- Some hosts tell browsers to only use `https://` for their names, and then your pages don't open. Set `web-address` to the numbers of your server, like `203.0.113.7:25565`.
 - When players join through a proxy like Velocity, set `web-port` and `web-address` in [`config.yml`](textures.md#how-players-get-it).
 
 ## data for other programs

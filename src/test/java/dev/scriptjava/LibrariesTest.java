@@ -86,6 +86,7 @@ class LibrariesTest extends ScriptFolderTest {
 		manager.reloadAll(steve.sender());
 		assertEquals(List.of("Scripts can use greeter.jar.", "[Uses] hi"), platform.logged());
 		assertMessage("Reloaded 1 script in \\d+ ms\\.");
+		assertEquals(jars.resolve("libraries/greeter.jar"), compiler.jars().getLast());
 		manager.run("my.lib.Greeter.hi() + 1", steve.sender());
 		assertEquals("= hi1", steve.messages().getLast());
 
