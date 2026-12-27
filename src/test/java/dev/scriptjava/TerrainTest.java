@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,7 @@ class TerrainTest extends RunningScriptTest {
 	private final FakeWorld world = new FakeWorld("moon");
 	private Terrain terrain;
 
-	/** 16 by 16 blocks from the bottom of the world to the top. */
+	/** 16 by 16 blocks from the bottom of the world to the top. Since 26.4.1 the server turns everything solid from its first step into stone. */
 	private static Material[][][] chunk(TerrainGenerator generator, int chunkX, int chunkZ) {
 		Material[][][] blocks = new Material[16][16][HIGHEST - LOWEST + 1];
 		ChunkData data = FakeWorld.proxy(ChunkData.class, (_, method, args) -> switch (method.getName()) {
@@ -42,6 +43,10 @@ class TerrainTest extends RunningScriptTest {
 			default -> throw new UnsupportedOperationException(method.toString());
 		});
 		generator.generateNoise(null, new Random(), chunkX, chunkZ, data);
+		for (Material[][] row : blocks) {
+			for (Material[] column : row) Arrays.setAll(column, y -> column[y] == null || column[y] == Material.WATER || column[y] == Material.LAVA ? column[y] : Material.STONE);
+		}
+		generator.generateSurface(null, new Random(), chunkX, chunkZ, data);
 		return blocks;
 	}
 

@@ -66,8 +66,9 @@ final class TerrainGenerator extends ChunkGenerator {
 		return true;
 	}
 
+	/** Not in the step before this one, generateNoise. Since 26.4.1 the server only takes the shape from that, and makes it all of stone. */
 	@Override
-	public void generateNoise(WorldInfo world, Random random, int chunkX, int chunkZ, ChunkData chunk) {
+	public void generateSurface(WorldInfo world, Random random, int chunkX, int chunkZ, ChunkData chunk) {
 		wasAsked = true;
 		Ground all = ground;
 		for (int x = chunkX * 16; x < chunkX * 16 + 16; x++) {
