@@ -101,13 +101,34 @@ class ReloadOnSaveTest extends ScriptFolderTest {
 	}
 
 	@Test
+	void tipsAreSaidOnce() throws IOException {
+		String tip = "Tip for A.java line 3: Codes like &a don't work here. Write <green>.";
+		save("A.java", script("A", "broadcast(\"&aHi\");"));
+		manager.loadAll();
+		assertEquals(tip, platform.logged().getFirst());
+		forgetMessages();
+		// Someone goes on with their work.
+		save("A.java", script("A", "broadcast(\"&aHi\"); log(\"a\");").replace("log(", "\nlog("));
+		lookTwice();
+		assertEquals(List.of(), platform.logged().stream().filter(line -> line.startsWith("Tip")).toList());
+		save("A.java", script("A", "broadcast(\"&aHi\");\nbroadcast(\"&bBye\");"));
+		lookTwice();
+		assertEquals(List.of(tip.replace("line 3", "line 4").replace("&a", "&b").replace("green", "aqua")),
+				platform.logged().stream().filter(line -> line.startsWith("Tip")).toList());
+
+		// With a command they come again.
+		manager.reload("A", steve.sender());
+		assertTrue(steve.messages().containsAll(List.of(tip, "  broadcast(\"&aHi\");")), steve.messages().toString());
+	}
+
+	@Test
 	void mistakesAreReportedOnce() throws IOException {
 		save("A.java", says("A", "old"));
 		manager.loadAll();
 		forgetMessages();
 		save("A.java", script("A", "lgo(1);"));
 		lookTwice();
-		List<String> said = List.of("A.java line 3: cannot find symbol: method lgo(int)", "  lgo(1);",
+		List<String> said = List.of("A.java line 3: cannot find symbol: method lgo(int). Did you mean log?", "  lgo(1);",
 				"A didn't reload (1 error); the old version is still running.");
 		assertEquals(said, platform.adminMessages);
 		assertEquals(List.of(said.getFirst(), "    lgo(1);", "    ^", said.getLast()), platform.logged());

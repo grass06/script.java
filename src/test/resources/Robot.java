@@ -1,3 +1,4 @@
+import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
@@ -138,7 +139,7 @@ public class Robot extends Script {
 
 	@Override
 	public void load() {
-		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|touch|fill|edit|wait|sees|reads|heard|copied|shown|sounds|maps|flight|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
+		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|touch|fill|edit|wait|sees|reads|heard|copied|shown|advancements|sounds|maps|flight|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
 			String name = args.text("name");
 			String what = args.text("what", "");
 			Game game = games.computeIfAbsent(name, Game::new);
@@ -165,6 +166,7 @@ public class Robot extends Script {
 				case "heard" -> game.listen().forEach(message -> log(name + " heard " + message));
 				case "copied" -> game.copy().forEach(text -> log(name + " copied " + text));
 				case "shown" -> game.watch().forEach(thing -> log(name + " shown " + thing));
+				case "advancements" -> game.advancements().forEach(advancement -> log(name + " advancements " + advancement));
 				case "sounds" -> game.sounds().forEach(sound -> log(name + " sounds " + sound));
 				case "flight" -> log(name + " flight " + game.flight());
 				case "proxy" -> game.comeThroughAProxy();
@@ -228,8 +230,8 @@ class Game {
 	private int view;
 	/** Where that looked, from 0 to 360, every time it turned. */
 	private final List<Float> directions = new ArrayList<>();
-	/** The ones of script.java that are in the list now. */
-	private final Set<String> advancements = new HashSet<>();
+	/** The ones of script.java that it knows, by the last part of their name. */
+	private final Map<String, Advancement> advancements = new LinkedHashMap<>();
 	/** What came into the inventory last. */
 	private ItemStack newest = ItemStack.empty();
 	/** The commands that it knows, to show what's right while someone types. */
@@ -670,29 +672,83 @@ class Game {
 		}
 	}
 
-	/** Like a real game does it: it only shows a toast for one that it doesn't have yet. */
+	/** One in the list of the game. */
+	private static final class Advancement {
+		final AdvancementHolder one;
+		/** The name of the one with a line to it, or null. */
+		final String before;
+		final String place;
+		final JsonObject look;
+		String progress = "";
+
+		Advancement(AdvancementHolder one, String place) {
+			this.one = one;
+			this.place = place;
+			before = one.value().parent().map(id -> nameOf(id)).orElse(null);
+			look = DisplayInfo.CODEC.encodeStart(server().registryAccess().createSerializationContext(JsonOps.INSTANCE), one.value().display().orElseThrow())
+					.getOrThrow().getAsJsonObject();
+		}
+
+		static String nameOf(Object id) {
+			return id.toString().replaceFirst(".*/", "");
+		}
+
+		/** Like "You're rich minecraft:diamond task". */
+		String describe() {
+			return Script.plain(GsonComponentSerializer.gson().deserializeFromTree(look.get("title"))) + " "
+					+ look.getAsJsonObject("icon").get("id").getAsString() + " " + (look.has("frame") ? look.get("frame").getAsString() : "task");
+		}
+	}
+
+	/** Does what a real game does with them. */
 	private void advancementsChanged(ClientboundUpdateAdvancementsPacket sent) {
 		// A real game gets it over the network.
 		RegistryFriendlyByteBuf bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), server().registryAccess());
 		ClientboundUpdateAdvancementsPacket.STREAM_CODEC.encode(bytes, sent);
 		Object packet = ClientboundUpdateAdvancementsPacket.STREAM_CODEC.decode(bytes);
+		if (sent.shouldReset()) {
+			if (!advancements.isEmpty()) shown.add("all advancements gone");
+			advancements.clear();
+		}
 		for (Object id : (Set<?>) part(packet, "getRemoved", "removed")) {
-			if (advancements.remove(id.toString())) shown.add("no advancement");
+			if (!id.toString().startsWith("script")) continue;
+			if (!forget(Advancement.nameOf(id))) shown.add("unknown advancement " + id);
 		}
-		Map<?, ?> progress = (Map<?, ?>) part(packet, "getProgress", "progress");
 		for (Object added : (List<?>) part(packet, "getAdded", "added")) {
-			AdvancementHolder one = added instanceof AdvancementHolder holder ? holder : (AdvancementHolder) part(added, "advancement");
+			boolean isOld = added instanceof AdvancementHolder;
+			AdvancementHolder one = isOld ? (AdvancementHolder) added : (AdvancementHolder) part(added, "advancement");
 			if (!one.id().toString().startsWith("script")) continue;
-			boolean isNew = advancements.add(one.id().toString());
-			AdvancementProgress how = (AdvancementProgress) progress.get(one.id());
-			how.update(one.value().requirements());
-			if (!isNew || !how.isDone() || sent.shouldReset() || !(boolean) part(packet, "shouldShowAdvancements", "showAdvancements")) continue;
-			var look = DisplayInfo.CODEC.encodeStart(server().registryAccess().createSerializationContext(JsonOps.INSTANCE), one.value().display().orElseThrow())
-					.getOrThrow().getAsJsonObject();
-			if (look.has("show_toast") && !look.get("show_toast").getAsBoolean()) continue;
-			shown.add("toast " + Script.plain(GsonComponentSerializer.gson().deserializeFromTree(look.get("title"))) + " "
-					+ look.getAsJsonObject("icon").get("id").getAsString() + " " + (look.has("frame") ? look.get("frame").getAsString() : "task"));
+			// Until 26.2, the display knew where it is.
+			Object place = isOld ? one.value().display().orElseThrow() : added;
+			Advancement now = new Advancement(one, part(place, "getX", "x") + " " + part(place, "getY", "y"));
+			if (now.before != null && !advancements.containsKey(now.before)) shown.add("lost advancement " + one.id());
+			else advancements.put(Advancement.nameOf(one.id()), now);
 		}
+		((Map<?, ?>) part(packet, "getProgress", "progress")).forEach((id, value) -> {
+			Advancement known = id.toString().startsWith("script") ? advancements.get(Advancement.nameOf(id)) : null;
+			if (known == null) return;
+			AdvancementProgress progress = (AdvancementProgress) value;
+			progress.update(known.one.value().requirements());
+			known.progress = progress.isDone() ? "done" : progress.getProgressText() == null ? "open" : plain(progress.getProgressText());
+			if (sent.shouldReset() || !progress.isDone() || !(boolean) part(packet, "shouldShowAdvancements", "showAdvancements")) return;
+			if (!known.look.has("show_toast") || known.look.get("show_toast").getAsBoolean()) shown.add("toast " + known.describe());
+		});
+	}
+
+	/** Everything that comes after it goes too. */
+	private boolean forget(String name) {
+		if (advancements.remove(name) == null) return false;
+		shown.add("no advancement");
+		List<String> next = advancements.entrySet().stream().filter(each -> name.equals(each.getValue().before)).map(Map.Entry::getKey).toList();
+		next.forEach(this::forget);
+		return true;
+	}
+
+	/** Like "Miner minecraft:iron_pickaxe task 3/100 after start at 1.0 0.5". */
+	List<String> advancements() {
+		receiveAll();
+		return advancements.values().stream().map(each -> each.describe() + " " + each.progress + (each.before == null ? "" : " after " + each.before)
+				+ " at " + each.place + (each.look.has("background") ? " on " + each.look.get("background").getAsString() : "")).toList();
 	}
 
 	/** Some have other names since 26.3. */

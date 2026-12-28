@@ -20,7 +20,8 @@ public class Welcome extends Script {
 
 - **Saving is enough.** The new version of a script runs right away, and the events, commands and timers of the old one
   are gone. If the new one has a mistake, the old one keeps running.
-- **Errors tell you where.** You see the file and the line in the console and in the chat.
+- **Errors help you.** You see the file and the line in the console and in the chat, and often what to write instead.
+  There are also tips for code that Java takes, but that doesn't do what it looks like.
 - **You can write in the game.** `/script edit` opens a script in a window, without a mod. It keeps the old versions.
 - **Or in your browser.** `/script vscode` opens VS Code on a web page. It runs on your server, and shows what you can
   type and what's wrong.
@@ -28,13 +29,15 @@ public class Welcome extends Script {
   mistype. `"<targets> <location>"` works like in Minecraft's own commands, with `@e` and `~ ~ ~`.
 - **Code can wait.** Between two lines you can `pause(seconds(3))`, or ask a player something and go on with the answer.
 - **Menus and sidebars are short.** A chest with buttons in it takes about as many lines as it has buttons. The same goes
-  for forms, boss bars, trades, name tags and chests to store things.
+  for forms, boss bars, trades, name tags, the look of the chat and chests to store things.
 - **Your own items, enchantments, mobs and worlds.** Make an item that does something when you click with it, a book for
   the anvil, a boss that comes back by itself after a while, or a world with your own terrain and your own sky.
 - **Your own pictures and sounds.** Put them in a folder, and use them for items, armor, menus and in the chat. Players
   get them from your server while they join.
 - **Moments that players remember.** `cutscene` lets their view fly around like in a film, `toast` shows a little window
   like for an advancement, and `melody` plays a few notes.
+- **Your own advancements.** They get their own tab next to Minecraft's, with lines, hidden ones and "57/100". Players
+  see them right away, without a restart or a data pack.
 - **Areas know who's in them.** Protect one, keep fights out of it, or put all its blocks back after a game.
 - **Games are ready to go.** `game("Spleef", 2, 8)` brings a lobby, a countdown, teams and a winner, and players get
   their own things back afterwards.
@@ -105,6 +108,7 @@ You need the permission `script.admin` for these. Operators have it. `/sj` works
 | `/script item <name> [player]` | Gives someone an item that a script made |
 | `/script enchant <name> [level] [player]` | Puts an enchantment that a script made on what someone holds |
 | `/script mob <name> [player]` | Spawns a mob that a script made |
+| `/script advancement <name> [player]` | Gives someone an advancement that a script made, or takes it away again |
 | `/script run <code>` | Runs a bit of Java right away. Only the console can do that, until you change it in `config.yml`. |
 | `/script save` | Saves the variables now. That also happens every 5 minutes and when the server stops. |
 

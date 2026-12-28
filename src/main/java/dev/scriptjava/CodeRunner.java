@@ -4,7 +4,6 @@ import static dev.scriptjava.CodeBuilder.PLACE;
 
 import dev.scriptjava.ScriptBuilder.Build;
 import dev.scriptjava.ScriptBuilder.Shared;
-import dev.scriptjava.ScriptBuilder.Version;
 import dev.scriptjava.internal.ScriptClassLoader;
 import dev.scriptjava.internal.StackLines;
 import java.util.ArrayDeque;
@@ -44,7 +43,7 @@ final class CodeRunner {
 				Build build = builder.build(code, shared);
 				platform.runSync(() -> finish(() -> {
 					if (build.version() == null) reporter.compileErrors(build.errors(), sender);
-					else start(build.version(), sender);
+					else start(build, sender);
 				}));
 			});
 		});
@@ -74,13 +73,14 @@ final class CodeRunner {
 		return true;
 	}
 
-	private void start(Version version, CommandSender sender) {
+	private void start(Build build, CommandSender sender) {
 		stop();
 		reporter.forget(PLACE);
-		ScriptClassLoader loader = version.newLoader();
+		reporter.tips(build.tips(), sender);
+		ScriptClassLoader loader = build.version().newLoader();
 		running = new ScriptRuntime("run", PLACE, platform, reporter, loader, ScriptSettings.none());
 		try {
-			TypedCode code = (TypedCode) running.start(loader.loadClass(version.mainClass()).asSubclass(TypedCode.class));
+			TypedCode code = (TypedCode) running.start(loader.loadClass(build.version().mainClass()).asSubclass(TypedCode.class));
 			code.sender = sender;
 			code.player = sender instanceof Player player ? player : null;
 			sender.sendMessage(answer(code.run()));

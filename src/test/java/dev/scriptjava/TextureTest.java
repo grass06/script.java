@@ -98,6 +98,15 @@ class TextureTest extends RunningScriptTest {
 	}
 
 	@Test
+	void picturesAreBehindAdvancements() throws Throwable {
+		start(script -> {
+			ScriptAdvancement ruby = script.customAdvancement("ruby", new FakeItem("ruby"), "Ruby", "Find one");
+			assertEquals("script.java:item/ruby", ruby.background("ruby.png").background);
+			assertEquals("tada.ogg isn't a picture.", error(() -> ruby.background("tada.ogg")));
+		});
+	}
+
+	@Test
 	void soundsPlay() {
 		Script.sound(player, "tada.ogg");
 		Script.sound(player, "tada.ogg", 0.5, 2);

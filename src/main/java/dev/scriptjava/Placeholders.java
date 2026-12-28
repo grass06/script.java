@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.kyori.adventure.text.Component;
@@ -36,7 +38,14 @@ final class Placeholders {
 	private static final Pattern CODE = Pattern.compile("(?i)\u00a7x(?:\u00a7[0-9a-f]){6}|\u00a7#[0-9a-f]{6}|\u00a7[0-9a-fk-or]?");
 	/** How people type them, like in the prefixes of LuckPerms. With a capital letter it's more often just text, like Q&A. */
 	private static final Pattern TYPED_CODE = Pattern.compile("&x(?:&[0-9a-fA-F]){6}|&#[0-9a-fA-F]{6}|&[0-9a-fk-or]");
-	private static final Pattern TAG = Pattern.compile("\\\\|<(?:/?(?<name>[!#]?\\w+)(?::[\\w#:.!-]*)?/?>)?");
+	/** The ones for colors have nothing more in them. It also finds a &lt; that begins no tag. */
+	private static final String TAG = "<(?:/?(?<name>[!#]?\\w+)(?::[\\w#:.!-]*)?/?>)?";
+	/** With everything in it, like the text of a hover, which has quotes around it. */
+	private static final String WHOLE_TAG = "<[/!#?\\w](?:[^<>\"']|\"(?:[^\"\\\\]|\\\\.)*+\"|'(?:[^'\\\\]|\\\\.)*+')*+>";
+	private static final Pattern TAG_OR_ESCAPE = Pattern.compile("\\\\|" + TAG);
+	private static final Pattern NOT_FOR_READING = Pattern.compile(WHOLE_TAG + "|%[^%\\s_]+(?:_[^%]*)?%|\u00a7.");
+	/** In what a player wrote every tag has a \ in front of it, so the ones without it are from somewhere else. */
+	private static final Pattern TYPED = Pattern.compile("\\\\\\\\|\\\\" + TAG + "|" + WHOLE_TAG + "|(?<code>" + TYPED_CODE.pattern() + ")");
 	private static final TagResolver STYLES = StandardTags.decorations();
 	private static final TagResolver COLORS = TagResolver.resolver(STYLES, StandardTags.color(), StandardTags.shadowColor(),
 			StandardTags.reset(), StandardTags.gradient(), StandardTags.rainbow(), StandardTags.transition(), StandardTags.pride());
@@ -137,8 +146,12 @@ final class Placeholders {
 		return value == null ? null : CODES.serialize(Script.text(withTags(value)));
 	}
 
-	/** MiniMessage refuses codes. The last color goes on behind the value, like in a prefix that ends with one for the name. */
-	private static String withTags(String value) {
+	/**
+	 * Other plugins have texts with codes like &sect;c, and MiniMessage refuses those. The last color goes on behind the value, like
+	 * in a prefix that ends with one for the name.
+	 */
+	static String withTags(String value) {
+		if (value.indexOf('\u00a7') < 0) return value;
 		Deque<String> open = new ArrayDeque<>();
 		return CODE.matcher(value).replaceAll(found -> {
 			String code = found.group().toLowerCase(Locale.ROOT).replaceAll("[\u00a7#x]", "");
@@ -157,11 +170,34 @@ final class Placeholders {
 
 	/** Players choose some values themselves, like a nickname. So nothing in there can be clicked. */
 	private static String onlyColors(String value) {
-		return TAG.matcher(value).replaceAll(found -> {
-			String tag = found.group("name");
-			boolean color = tag != null && COLORS.has(tag.toLowerCase(Locale.ROOT));
-			return Matcher.quoteReplacement(color ? found.group() : "\\" + found.group());
-		});
+		return TAG_OR_ESCAPE.matcher(value).replaceAll(found -> Matcher.quoteReplacement(isColor(found) ? found.group() : "\\" + found.group()));
+	}
+
+	private static boolean isColor(MatchResult tag) {
+		String name = tag.group("name");
+		return name != null && COLORS.has(name.toLowerCase(Locale.ROOT));
+	}
+
+	/**
+	 * Lets a player write in color.
+	 *
+	 * @param escaped what they wrote, with a \ in front of every tag
+	 */
+	static String typedColors(String escaped) {
+		return withTags(TYPED.matcher(escaped).replaceAll(found -> Matcher.quoteReplacement(
+				found.group("code") != null ? found.group().replace('&', '\u00a7') : isColor(found) ? found.group().substring(1) : found.group())));
+	}
+
+	/** Changes what players read. Tags and placeholders stay as they are, because they only work like that. */
+	static String changeWords(String text, UnaryOperator<String> change) {
+		Matcher found = NOT_FOR_READING.matcher(text);
+		StringBuilder changed = new StringBuilder();
+		int done = 0;
+		while (found.find()) {
+			changed.append(change.apply(text.substring(done, found.start()))).append(found.group());
+			done = found.end();
+		}
+		return changed.append(change.apply(text.substring(done))).toString();
 	}
 
 	/** Makes that every % stays one. */

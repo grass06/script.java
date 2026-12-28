@@ -296,6 +296,12 @@ final class PackFolder {
 		} + file.key());
 	}
 
+	/** The picture itself, for what's behind a tab with advancements. */
+	NamespacedKey texture(String name) {
+		NamespacedKey elsewhere = elsewhere(name);
+		return elsewhere != null ? elsewhere : key("item/" + picture(name).key());
+	}
+
 	/** What a player looks like who wears something with this picture. */
 	NamespacedKey armor(String name) {
 		NamespacedKey elsewhere = elsewhere(name);

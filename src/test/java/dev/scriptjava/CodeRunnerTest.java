@@ -60,26 +60,34 @@ class CodeRunnerTest extends ScriptFolderTest {
 	}
 
 	@Test
+	void tipsComeFirst() {
+		assertEquals(List.of("Tip for /script run: Codes like &a don't work here. Write <green>.", "  int a = 5; text(\"&aHi\")", "= &aHi"), run("int a = 5; text(\"&aHi\")"));
+		assertEquals("\"&aHi\")", FakeSender.plain(steve.received.get(steve.received.size() - 2).children().getFirst()));
+		// Who types this knows if Steve is there.
+		assertEquals(List.of("Done."), run("later(5, () -> player(\"Steve\").sendMessage(\"hi\"))"));
+	}
+
+	@Test
 	void mistakesAreExplained() {
-		assertEquals(List.of("/script run: cannot find symbol: method brodcast(String)", "  brodcast(\"Hi\")"), run("brodcast(\"Hi\")"));
+		assertEquals(List.of("/script run: cannot find symbol: method brodcast(String). Did you mean broadcast?", "  brodcast(\"Hi\")"), run("brodcast(\"Hi\")"));
 		assertEquals("brodcast(\"Hi\")", FakeSender.plain(steve.received.getLast().children().getFirst()));
 		assertEquals(List.of("/script run: cannot find symbol: variable x", "  1 + x"), run("1 + x"));
 		assertEquals("x", FakeSender.plain(steve.received.getLast().children().getFirst()));
-		assertEquals(List.of("/script run: incompatible types: String cannot be converted to int", "  int a = \"b\";"), run("int a = \"b\";"));
+		assertEquals(List.of("/script run: incompatible types: String cannot be converted to int. Integer.parseInt(...) makes a number out of text.", "  int a = \"b\";"), run("int a = \"b\";"));
 		assertEquals("\"b\";", FakeSender.plain(steve.received.getLast().children().getFirst()));
-		assertEquals(List.of("/script run: ')' or ',' expected", "  log(\"hi\" <--"), run("log(\"hi\""));
-		assertEquals(List.of("/script run: reached end of file while parsing", "  if (true) { <--"), run("if (true) {"));
+		assertEquals(List.of("/script run: ')' or ',' expected. The ( of log is still open.", "  log(\"hi\" <--"), run("log(\"hi\""));
+		assertEquals(List.of("/script run: reached end of file while parsing. A } is missing somewhere.", "  if (true) { <--"), run("if (true) {"));
 		assertEquals(List.of("/script run: cannot find symbol: variable b", "  int a = 5; b + 1"), run("int a = 5; b + 1"));
 		assertEquals("b + 1", FakeSender.plain(steve.received.getLast().children().getFirst()));
 		assertEquals(List.of("/script run: not a statement", "  1; 2"), run("1; 2"));
-		assertEquals(List.of("/script run: cannot find symbol: method brodcast(String)", "  if (players().isEmpty()) return; brodcast(\"Hi\");"),
+		assertEquals(List.of("/script run: cannot find symbol: method brodcast(String). Did you mean broadcast?", "  if (players().isEmpty()) return; brodcast(\"Hi\");"),
 				run("if (players().isEmpty()) return; brodcast(\"Hi\");"));
 	}
 
 	/** The others are often about the same mistake. */
 	@Test
 	void onlyTheFirstMistakeIsShown() {
-		assertEquals(List.of("/script run: unclosed character literal", "  broadcast('Hi')"), run("broadcast('Hi')"));
+		assertEquals(List.of("/script run: unclosed character literal. Text goes in double quotes: \"Hi\"", "  broadcast('Hi')"), run("broadcast('Hi')"));
 		assertEquals(List.of("/script run: cannot find symbol: variable a", "  if (a) b();"), run("if (a) b();"));
 	}
 

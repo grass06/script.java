@@ -16,6 +16,7 @@ final class Settings {
 	private volatile int webPort;
 	private volatile String webAddress = "";
 	private volatile int vscodePort;
+	private volatile boolean givesTips;
 	private volatile boolean looksForUpdates;
 	private Runnable whenRead = () -> {};
 
@@ -35,6 +36,7 @@ final class Settings {
 		webPort = config.getInt("web-port");
 		webAddress = config.getString("web-address", "").strip().replaceAll("/+$", "");
 		vscodePort = config.getInt("vscode-port");
+		givesTips = config.getBoolean("tips");
 		looksForUpdates = config.getBoolean("look-for-updates");
 		whenRead.run();
 	}
@@ -87,6 +89,11 @@ final class Settings {
 	/** Where VS Code is, for /script vscode. */
 	int vscodePort() {
 		return vscodePort;
+	}
+
+	/** Whether it says when code works, but looks like a mistake. */
+	boolean givesTips() {
+		return givesTips;
 	}
 
 	/** Whether it asks once a day if there's a new version of script.java. */

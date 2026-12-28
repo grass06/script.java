@@ -149,6 +149,9 @@ final class FakeSender implements InvocationHandler {
 			case "getName", "toString" -> {
 				return name;
 			}
+			case "teamDisplayName" -> {
+				return Component.text(name);
+			}
 			case "getUniqueId" -> {
 				return id;
 			}

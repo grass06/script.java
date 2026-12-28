@@ -53,15 +53,19 @@ final class ScriptBuilder {
 		}
 	}
 
-	/** What came out of compiling a script: a version, or errors. */
-	record Build(String name, Version version, List<CompileError> errors) {}
+	/** What came out of compiling a script: a version and what looks like a mistake in it, or errors. */
+	record Build(String name, Version version, List<CompileError> errors, List<CompileError> tips) {
+		Build(String name, List<CompileError> errors) {
+			this(name, null, errors, List.of());
+		}
+	}
 
 	/**
 	 * What came out of a reload.
 	 *
 	 * @param shared for from now on. It's still the old one when nothing changed, or when there are errors
 	 */
-	record Builds(Shared shared, List<CompileError> sharedErrors, List<Build> scripts) {}
+	record Builds(Shared shared, List<CompileError> sharedErrors, List<CompileError> sharedTips, List<Build> scripts) {}
 
 	private final SourceFolder scripts;
 	private final SourceFolder sharedFiles;
@@ -95,10 +99,11 @@ final class ScriptBuilder {
 	Builds build(Shared old, boolean startOver, boolean newLibraries, List<ScriptFile> files, List<ScriptFile> needShared) {
 		if (newLibraries) findLibraries();
 		List<CompileError> errors = new ArrayList<>();
-		Shared shared = buildShared(old, startOver, errors);
+		List<CompileError> tips = new ArrayList<>();
+		Shared shared = buildShared(old, startOver, errors, tips);
 		Stream<ScriptFile> all = shared == old ? files.stream()
 				: Stream.concat(files.stream(), needShared.stream()).distinct().sorted(ScriptFile.BY_NAME);
-		return new Builds(shared, errors, all.map(file -> build(file, shared)).toList());
+		return new Builds(shared, errors, tips, all.map(file -> build(file, shared)).toList());
 	}
 
 	/** Scripts that keep running with their old version keep the old ones too. */
@@ -119,7 +124,7 @@ final class ScriptBuilder {
 		}
 	}
 
-	private Shared buildShared(Shared old, boolean startOver, List<CompileError> errors) {
+	private Shared buildShared(Shared old, boolean startOver, List<CompileError> errors, List<CompileError> tips) {
 		try {
 			Map<String, String> files = new LinkedHashMap<>();
 			for (ScriptFile file : sharedFiles.enabledFiles()) {
@@ -136,6 +141,7 @@ final class ScriptBuilder {
 			CompileResult result = compiler.compile(files, Map.of());
 			errors.addAll(withHints(result.errors()));
 			if (!result.ok()) return old;
+			tips.addAll(result.tips());
 			ScriptClassLoader loader = ScriptClassLoader.shared(result.classes(), parent);
 			for (String script : scriptClasses(loader)) {
 				errors.add(new CompileError(loader.fileOf(script), "this is a script, so it has to be in the scripts folder."
@@ -157,7 +163,7 @@ final class ScriptBuilder {
 			}
 			return build(name, text, shared);
 		} catch (Throwable e) {
-			return new Build(name, null, List.of(explain(name + ScriptFile.EXTENSION, e)));
+			return new Build(name, List.of(explain(name + ScriptFile.EXTENSION, e)));
 		}
 	}
 
@@ -165,21 +171,21 @@ final class ScriptBuilder {
 	Build build(String name, String text, Shared shared) {
 		try {
 			CompileResult result = compiler.compile(Map.of(name, text), shared.classes());
-			if (!result.ok()) return new Build(name, null, withHints(result.errors()));
+			if (!result.ok()) return new Build(name, withHints(result.errors()));
 			ClassLoader others = result.usesLibrary() ? shared.loader() : parent;
 			List<String> main = scriptClasses(new ScriptClassLoader(result.classes(), others));
 			if (main.isEmpty()) return failed(name, "it has no class that extends Script.");
 			if (main.size() > 1) {
 				return failed(name, "it has more than one class that extends Script: " + String.join(", ", main) + ".");
 			}
-			return new Build(name, new Version(result.classes(), main.getFirst(), others), List.of());
+			return new Build(name, new Version(result.classes(), main.getFirst(), others), List.of(), result.tips());
 		} catch (Throwable e) {
-			return new Build(name, null, List.of(explain(name + ScriptFile.EXTENSION, e)));
+			return new Build(name, List.of(explain(name + ScriptFile.EXTENSION, e)));
 		}
 	}
 
 	private static Build failed(String name, String reason) {
-		return new Build(name, null, List.of(new CompileError(name + ScriptFile.EXTENSION, reason)));
+		return new Build(name, List.of(new CompileError(name + ScriptFile.EXTENSION, reason)));
 	}
 
 	/** Whatever it is, the reload has to finish: otherwise nothing could be reloaded anymore. */
@@ -202,8 +208,7 @@ final class ScriptBuilder {
 		return errors.stream().map(error -> {
 			Matcher unknown = UNKNOWN_CLASS.matcher(error.message());
 			if (!unknown.matches() || !others.contains(unknown.group(1))) return error;
-			return new CompileError(error.file(), error.line(), error.column(), error.message()
-					+ ". That's a script, and other code can only use what's in the shared folder.", error.sourceLine());
+			return error.withHint("That's a script, and other code can only use what's in the shared folder.");
 		}).toList();
 	}
 }

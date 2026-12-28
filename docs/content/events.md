@@ -135,7 +135,7 @@ on(AsyncChatEvent.class, event -> {
 });
 ```
 
-[`scripts/Chat.java`](scripts.md#chatjava) changes how messages look.
+For how messages look, there's [`chatFormat`](messages.md#chat-format).
 
 ## priority
 

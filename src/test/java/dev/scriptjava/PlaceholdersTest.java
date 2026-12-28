@@ -116,6 +116,8 @@ class PlaceholdersTest extends RunningScriptTest {
 		// It's how those plugins mean it: the color goes on behind it.
 		Script.send(steve.player(), "%a_1%Steve");
 		assertEquals(Script.text("<red>[Admin] <gray>Steve"), steve.received.getFirst());
+		// The same when it's from a method of theirs.
+		assertEquals(Script.text("<red>[Admin] <gray><bold>Steve"), Script.text("\u00a7c[Admin] \u00a77\u00a7lSteve"));
 	}
 
 	/** Players choose some of these themselves, like a nickname. */

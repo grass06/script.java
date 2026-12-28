@@ -80,7 +80,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 				.newHandler(event -> platform.newDispatcher(event.registrar().getDispatcher())).priority(Integer.MAX_VALUE));
 		compiler = new ScriptCompiler(findClasspath());
 		scripts = new ScriptManager(scriptsFolder, sharedFolder, getDataPath().resolve("settings"), compiler, platform,
-				new ErrorReporter(platform, () -> System.nanoTime() / 1_000_000), getClassLoader(),
+				new ErrorReporter(platform, () -> System.nanoTime() / 1_000_000, settings::givesTips), getClassLoader(),
 				new Libraries(librariesFolder, settings::libraries, MavenCentral::get, platform));
 		if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) PlaceholderApi.connect(getPluginMeta().getVersion());
 		PlayerMoney.own = new OwnBank(settings::money);
@@ -96,7 +96,8 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		getServer().getPluginManager().registerEvents(new PutAway.Returning(platform), this);
 		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info);
 		PackFolder.current = pack;
-		Toasts.current = new Toasts(new ToastPackets(), getLogger()::warning);
+		Toasts.current = new Toasts(new BukkitAdvancements(), getLogger()::warning);
+		Advancements.current = platform.advancements();
 		pages = new WebPages(pack, platform.websites(), settings, getServer().getPort(), getLogger()::warning);
 		WebPages.current = pages;
 		// A script that loads again takes its pages away and puts them back.
@@ -203,6 +204,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		// They're still online now, and nobody tells this plugin when they leave.
 		getServer().getOnlinePlayers().forEach(Worlds::rememberWorld);
 		scripts.unloadAll();
+		Advancements.current.refreshNow();
 		if (Script.vars.isDirty()) save();
 		Discord.finish(LAST_WORDS);
 		pages.close();

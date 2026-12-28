@@ -96,6 +96,14 @@ every(minutes(10), () -> {
 ```
 
 ```skript
+on chat:
+	set chat format to "&7%player%: &f%message%"
+```
+```java
+chatFormat((player, message) -> "<gray>" + player.getName() + ": <white>" + message);
+```
+
+```skript
 send "Ready?" to player
 wait 5 seconds
 send "Go!" to player
@@ -483,6 +491,7 @@ You also need it for these commands. `/sj` works too.
 | `/script item <name> [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
 | `/script enchant <name> [level] [player]` | Puts [an enchantment that a script made](items.md#your-own-enchantment) on what someone holds |
 | `/script mob <name> [player]` | Spawns [a mob that a script made](world.md#your-own-mob) |
+| `/script advancement <name> [player]` | Gives someone [an advancement that a script made](players.md#your-own-advancement), or takes it away again |
 | `/script run <code>` | Runs a bit of Java right away. See [try code](#try-code). |
 | `/script save` | Saves the variables now. That also happens every 5 minutes and when the server stops. |
 
@@ -626,6 +635,7 @@ These are for script.java itself. They're in `plugins/script.java/config.yml`. U
 | Setting | What it does |
 |---|---|
 | `reload-on-save` | With `true`, scripts load by themselves when you save them. With `false` you use `/script reload` for that. |
+| `tips` | With `true`, script.java also tells you about [code that looks like a mistake](errors.md#tips). |
 | `operators-can-run-code` | With `true`, every operator can use [`/script run`](#try-code), [`/script edit`](#edit-scripts-in-the-game), `/script settings`, [`/script get`](#scripts-from-a-website) and [`/script vscode`](#vs-code-in-the-browser). Only do this when you trust all of them with the computer your server runs on. |
 | `backups` | How many [backups of the variables](variables.md#backups) there are. A new one is made every day, and the oldest one goes away. With 0 there are none. |
 | `money` | How [money](players.md#money) looks, like `$<amount>` or `<amount> coins` |

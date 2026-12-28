@@ -257,6 +257,64 @@ An amount can't be below 0. Otherwise someone could write `/pay Alex -100` to ge
 
 [`scripts/Money.java`](scripts.md#moneyjava) has `/pay` and the like, and [`scripts/Shop.java`](scripts.md#shopjava) is a shop.
 
+## your own advancement
+
+<!-- search: advancement achievement quest progress tab challenge goal task criteria reward level steps toast grant revoke -->
+
+`customAdvancement` makes your own advancement. Players find it when they press L, in a tab next to those of the game.
+
+```java
+ScriptAdvancement start = customAdvancement("start", Material.GRASS_BLOCK, "<gold>Our server", "Can you do all of them?")
+		.needs(0)
+		.background(Material.DEEPSLATE);
+
+ScriptAdvancement miner = customAdvancement("miner", Material.IRON_PICKAXE, "Miner", "Break 100 stones")
+		.after(start)
+		.needs(100)
+		.onDone(player -> player.give(ItemStack.of(Material.DIAMOND, 3)));
+
+ScriptAdvancement cave = customAdvancement("cave", Material.ENDER_EYE, "What's this?", "Find the secret cave")
+		.after(miner)
+		.frame(AdvancementDisplay.Frame.CHALLENGE)
+		.hidden();
+
+on(BlockBreakEvent.class, event -> {
+	if (event.getBlock().getType() == Material.STONE) miner.add(event.getPlayer(), 1);
+});
+
+// Or an area, or a click on a sign
+playerCommand("secret", (player, args) -> cave.give(player));
+```
+
+First comes a name that only scripts see, then the picture, the title and what someone has to do. The first one in a tab also gives the tab its picture and its title. With `needs(0)` everyone has it from the start.
+
+| You write | What it does |
+|---|---|
+| `.after(miner)` | Puts it behind another one, with a line between them. Without this it gets its own tab. |
+| `.needs(100)` | Says how many steps it has. The game shows how many a player did. |
+| `.frame(AdvancementDisplay.Frame.GOAL)` | Makes it round. `CHALLENGE` is for the hard ones, and plays a sound. |
+| `.hidden()` | Players only see it when they have it |
+| `.background(Material.DEEPSLATE)` | Changes what's behind the tab. It can also be [your own picture](textures.md#pictures-on-items), like `"stars.png"`. |
+| `.onDone(player -> ...)` | Runs when a player gets it |
+| `.quiet()` | Doesn't tell everyone in the chat |
+
+And this is for players:
+
+| You write | What it does |
+|---|---|
+| `miner.add(player, 1)` | Counts one more step. With the last one they get it. |
+| `miner.set(player, 50)` | Says how many steps they did, for things that can also get less, like money |
+| `miner.give(player)` | Gives it to them right away |
+| `miner.take(player)` | Takes it away, and all steps too |
+| `miner.count(player)` | How many steps they did |
+| `miner.isDone(player)` | Whether they have it |
+
+`customAdvancement("miner")` gets it in another method or another script. To try one, use `/script advancement miner`: you get it, and the next time you lose it again.
+
+Players keep their steps when the script reloads and when the server restarts. They're in [their variables](variables.md#for-each-player), so `vars.of(player).get("advancements.miner")` is the number, or `true` when they have it.
+
+[`scripts/Achievements.java`](scripts.md#achievementsjava) has some with levels and prizes. When you only want the small window at the top right, use [`toast`](messages.md#toast).
+
 ## effects
 
 <!-- search: potion effect speed jump night vision invisibility strength level duration -->

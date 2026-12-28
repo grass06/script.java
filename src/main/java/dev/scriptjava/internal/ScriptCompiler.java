@@ -1,5 +1,6 @@
 package dev.scriptjava.internal;
 
+import com.sun.source.util.JavacTask;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
@@ -35,6 +37,8 @@ import javax.tools.ToolProvider;
 /** Compiles scripts in memory with the compiler that comes with the JDK the server runs on. */
 public final class ScriptCompiler implements AutoCloseable {
 	private static final List<String> OPTIONS = List.of("-g", "-proc:none", "-nowarn", "-Xlint:none");
+	/** Where classes are that scripts can use, but that need an import. */
+	private static final List<String> SERVER_PACKAGES = List.of("org.bukkit", "io.papermc.paper", "com.destroystokyo.paper", "net.kyori.adventure");
 
 	/** A question of the compiler: which classes are in this package? */
 	private record Listing(JavaFileManager.Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) {}
@@ -46,6 +50,8 @@ public final class ScriptCompiler implements AutoCloseable {
 	private StandardJavaFileManager files;
 	/** The answers. Every script asks the same, and looking through all jars takes longer than the rest of the compiler's work. */
 	private final Map<Listing, List<JavaFileObject>> listed = new HashMap<>();
+	/** The classes of the server by their short names. Empty until someone needs one that isn't there. */
+	private final Map<String, List<String>> classNames = new HashMap<>();
 
 	public ScriptCompiler(List<Path> classpath) {
 		this.classpath = List.copyOf(classpath);
@@ -99,20 +105,47 @@ public final class ScriptCompiler implements AutoCloseable {
 				.map(file -> new SourceText(ScriptSource.of(file.getKey(), file.getValue(), own)))
 				.toList();
 		String fileNames = sources.stream().map(text -> text.source.fileName()).collect(Collectors.joining(", "));
-		boolean compiled = javac.getTask(null, classes, problems, OPTIONS, null, sources).call();
-		if (compiled) return new CompileResult(classes.written(), List.of(), classes.usedLibrary);
-		List<CompileError> errors = problems.getDiagnostics().stream()
-				.filter(problem -> problem.getKind() == Diagnostic.Kind.ERROR)
-				.map(problem -> toError(problem, fileNames))
+		JavacTask task = (JavacTask) javac.getTask(null, classes, problems, OPTIONS, null, sources);
+		// While it works, the compiler has these files in objects of its own.
+		Map<URI, ScriptSource> byAddress = sources.stream().collect(Collectors.toMap(SourceText::toUri, text -> text.source));
+		Function<JavaFileObject, ScriptSource> scripts = file -> file == null ? null : byAddress.get(file.toUri());
+		ErrorHints hints = new ErrorHints(task, problems::getDiagnostics, scripts, this::classesCalled);
+		task.addTaskListener(hints);
+		CodeTips tips = new CodeTips(task, scripts);
+		task.addTaskListener(tips);
+		boolean compiled = task.call();
+		if (compiled) return new CompileResult(classes.written(), List.of(), tips.found(), classes.usedLibrary);
+		List<CompileError> errors = hints.withoutConsequences(problems.getDiagnostics().stream()
+				.filter(problem -> problem.getKind() == Diagnostic.Kind.ERROR).toList()).stream()
+				.map(problem -> toError(problem, fileNames).withHint(hints.of(problem)))
 				.toList();
 		// A crash isn't in the list of problems. The compiler writes those to the console itself.
 		if (errors.isEmpty()) errors = List.of(new CompileError(fileNames, "the compiler crashed on this. The console says why."));
-		return new CompileResult(Map.of(), errors, classes.usedLibrary);
+		return new CompileResult(Map.of(), errors, List.of(), classes.usedLibrary);
+	}
+
+	/** The full names of the classes with this short name that are in the jars of the server. */
+	private List<String> classesCalled(String name) {
+		if (classNames.isEmpty()) {
+			for (String folder : SERVER_PACKAGES) {
+				try {
+					for (JavaFileObject file : files.list(StandardLocation.CLASS_PATH, folder, Set.of(JavaFileObject.Kind.CLASS), true)) {
+						String full = files.inferBinaryName(StandardLocation.CLASS_PATH, file);
+						// Not the ones that are inside of others.
+						if (!full.contains("$")) classNames.computeIfAbsent(full.substring(full.lastIndexOf('.') + 1), _ -> new ArrayList<>()).add(full);
+					}
+				} catch (IOException e) {
+					// Then nobody hears which import they need.
+				}
+			}
+		}
+		return classNames.getOrDefault(name, List.of());
 	}
 
 	@Override
 	public synchronized void close() {
 		listed.clear();
+		classNames.clear();
 		try {
 			files.close();
 		} catch (IOException ignored) {

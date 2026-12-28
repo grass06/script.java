@@ -140,6 +140,9 @@ interface Platform {
 	/** The web pages of all scripts. */
 	Websites websites();
 
+	/** The advancements of all scripts. */
+	Advancements advancements();
+
 	void showForm(Player player, Form form);
 
 	void showCode(Player player, CodeWindow window);

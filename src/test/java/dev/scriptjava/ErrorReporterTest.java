@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.scriptjava.internal.CompileError;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +66,28 @@ class ErrorReporterTest {
 		assertEquals(ErrorReporter.formatCompileError(TYPO), platform.logged());
 		assertEquals(List.of("Welcome.java line 12: cannot find symbol: method sendMesage(String)",
 				"  event.getPlayer().sendMesage(\"hi\");"), steve.messages());
+	}
+
+	@Test
+	void tipsAreYellowAndCanBeTurnedOff() {
+		String line = "\t\tif (name == \"Steve\") {";
+		CompileError tip = new CompileError("Shop.java", 8, line.indexOf("==") + 1, "== is wrong here.", line);
+		FakeSender steve = FakeSender.player("Steve");
+		reporter.tips(List.of(tip), steve.sender());
+		assertEquals(List.of("Tip for Shop.java line 8: == is wrong here.", "    if (name == \"Steve\") {", "             ^"), platform.logged());
+		assertEquals(List.of("Tip for Shop.java line 8: == is wrong here.", "  if (name == \"Steve\") {"), steve.messages());
+		assertEquals(NamedTextColor.YELLOW, steve.received.getFirst().color());
+		assertEquals(NamedTextColor.YELLOW, steve.received.getLast().children().getFirst().color());
+		assertEquals(ClickEvent.runCommand("/script edit Shop 8"), steve.received.getFirst().clickEvent());
+
+		platform.logs.clear();
+		reporter.tips(Collections.nCopies(12, tip), null);
+		assertEquals("...and 2 more tips.", platform.logged().getLast());
+		assertEquals("...and 2 more tips.", platform.adminMessages.getLast());
+
+		platform.logs.clear();
+		new ErrorReporter(platform, () -> now, () -> false).tips(List.of(tip), null);
+		assertEquals(List.of(), platform.logged());
 	}
 
 	@Test

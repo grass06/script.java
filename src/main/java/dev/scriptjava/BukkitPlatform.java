@@ -151,6 +151,7 @@ final class BukkitPlatform implements Platform {
 	private final Map<Player, Optional<ProfileProperty>> ownSkins = new WeakHashMap<>();
 	private final ServerBoard serverBoard = new ServerBoard();
 	private final Websites websites = new Websites(this);
+	private final Advancements advancements = new Advancements(this, new BukkitAdvancements());
 	/** They stay for a while, because the next ones often come soon. */
 	private final Executor besideThreads = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
 			BukkitPlatform::newBesideThread);
@@ -434,6 +435,11 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public Websites websites() {
 		return websites;
+	}
+
+	@Override
+	public Advancements advancements() {
+		return advancements;
 	}
 
 	@Override

@@ -4,6 +4,10 @@
 # With false you use /script reload for that.
 reload-on-save: true
 
+# Whether script.java also tells you about code that works, but looks like a mistake. For
+# a single line, "// ok" at its end turns that off.
+tips: true
+
 # Whether every operator can use /script run <code>, /script edit <script>,
 # /script get <link> and /script vscode. Careful: that code can do anything on the
 # computer the server runs on, like reading and deleting files. For one player

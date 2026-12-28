@@ -575,6 +575,76 @@ class ServerE2ETest {
 
 	@Test
 	@Order(92)
+	void scriptsHaveTheirOwnAdvancements() throws IOException {
+		loadRobot();
+		load("Quests", """
+				public class Quests extends Script {
+					@Override
+					public void load() {
+						ScriptAdvancement start = customAdvancement("start", Material.MAP, "<gold>Quests", "Do them all").needs(0).background(Material.BASALT);
+						ScriptAdvancement miner = customAdvancement("miner", Material.IRON_PICKAXE, "Miner", "Break 100 stones").after(start).needs(100)
+								.onDone(player -> log(player.getName() + " is a miner"));
+						customAdvancement("rich", item(Material.EMERALD, "<green>Money"), "Rich", "Have a million").after(start).needs(1_000_000)
+								.frame(AdvancementDisplay.Frame.GOAL);
+						customAdvancement("secret", Material.ENDER_EYE, "Secret", "Find the cave").after(miner)
+								.frame(AdvancementDisplay.Frame.CHALLENGE).hidden().quiet();
+						customAdvancement("walker", Material.LEATHER_BOOTS, "Walker", "Walk 10000 blocks").needs(10_000);
+						on(PlayerJoinEvent.class, event -> customAdvancement("rich").set(event.getPlayer(), 250_000));
+						playerCommand("e2emine", "<stones:number>", (player, args) -> {
+							miner.add(player, args.number("stones"));
+							customAdvancement("walker").add(player, 777);
+						});
+					}
+				}
+				""");
+		server.run("robot Steve join");
+		List<String> asNew = List.of("Quests minecraft:map task done at 0.0 0.5 on minecraft:block/basalt_side",
+				"Miner minecraft:iron_pickaxe task 0/100 after start at 1.0 0.0", "Rich minecraft:emerald goal 25/100 after start at 1.0 1.0",
+				"Walker minecraft:leather_boots task 0/10000 at 0.0 0.0 on minecraft:gui/advancements/backgrounds/stone");
+		assertEquals(asNew, steveAdvancements());
+		steveShown();
+		server.run("robot Steve heard");
+		server.run("robot Steve use e2emine 3");
+		List<String> after3 = asNew.stream().map(line -> line.replace("0/100 ", "3/100 ").replace("0/10000", "777/10000")).toList();
+		assertEquals(after3, steveAdvancements());
+		assertEquals(List.of(), steveShown());
+
+		// It's the same after a reload of the script or the server, and in the next game.
+		server.run("script reload Quests");
+		assertEquals(after3, steveAdvancements());
+		server.send("minecraft:reload");
+		waitUntil(() -> steveShown().contains("all advancements gone"));
+		assertEquals(after3, steveAdvancements());
+		server.run("robot Steve leave");
+		server.run("robot Steve join");
+		assertEquals(after3, steveAdvancements());
+		steveShown();
+		server.run("robot Steve heard");
+
+		assertHas(server.run("script advancement miner Steve"), "Steve has miner now.");
+		assertHas(server.run("script advancement secret Steve"), "Steve has secret now.");
+		List<String> done = steveAdvancements();
+		assertEquals("Miner minecraft:iron_pickaxe task done after start at 1.0 0.0", done.get(1));
+		assertTrue(done.contains("Secret minecraft:ender_eye challenge done after miner at 2.0 0.0"), done.toString());
+		assertEquals(List.of("toast Miner minecraft:iron_pickaxe task", "toast Secret minecraft:ender_eye challenge"), steveShown());
+		assertEquals(List.of("Steve heard Steve has made the advancement [Miner]"), loggedBy("Robot", server.run("robot Steve heard")));
+		assertHas(server.run("script advancement secret Steve"), "Steve doesn't have secret any more.");
+		assertEquals(done.stream().filter(line -> !line.startsWith("Secret")).toList(), steveAdvancements());
+		server.run("script disable Quests");
+		assertEquals(List.of(), steveAdvancements());
+		server.run("robot Steve leave");
+		for (String name : List.of("-Quests", "Robot")) Files.delete(scripts.resolve(name + ".java"));
+		server.run("script reload Robot");
+	}
+
+	private static List<String> steveAdvancements() {
+		server.send("robot Steve wait");
+		server.waitFor("Steve waited");
+		return loggedBy("Robot", server.run("robot Steve advancements")).stream().map(line -> line.replace("Steve advancements ", "")).toList();
+	}
+
+	@Test
+	@Order(92)
 	void recipesWork() throws IOException {
 		loadRobot();
 		load("Crafts", """
@@ -943,10 +1013,10 @@ class ServerE2ETest {
 		server.run("robot Steve use script edit Talk");
 		steveShown();
 		server.run("robot Steve edit 0 log(\"Bye\"))->log(\"Bye\")");
-		server.waitFor("Talk.java line 4: ')' or ',' expected");
+		server.waitFor("Talk.java line 4: ')' or ',' expected. The ( of command is still open.");
 		List<String> shown = new ArrayList<>();
 		waitUntil(() -> shown.addAll(steveShown()) && !shown.isEmpty());
-		assertEquals(List.of("form Talk.java | Talk.java line 4: ')' or ',' expected (the old version is running) | code TextInput | Save, Old versions"), shown);
+		assertEquals(List.of("form Talk.java | Talk.java line 4: ')' or ',' expected. The ( of command is still open. (the old version is running) | code TextInput | Save, Old versions"), shown);
 		assertEquals(List.of("Bye"), loggedBy("Talk", server.run("e2etalk")));
 
 		// Escape asks first when something changed.
@@ -1712,7 +1782,7 @@ class ServerE2ETest {
 
 		Files.writeString(bank, text.replace("+= amount", "+= amont"));
 		server.send("script reload Shop");
-		server.waitFor("shared/Bank.java line 7: cannot find symbol: variable amont");
+		server.waitFor("shared/Bank.java line 7: cannot find symbol: variable amont. Did you mean amount?");
 		server.waitFor("The shared code didn't reload (1 error); the old version is still used.");
 		assertEquals(List.of("sees 8"), loggedBy("Shop", server.run("e2eshop 1")));
 		Files.writeString(bank, text.replace("+= amount", "+= amount * 100"));
@@ -3689,7 +3759,7 @@ class ServerE2ETest {
 		server.waitFor("[run] 5");
 		server.waitFor("= 10");
 		server.send("script run brodcast(\"hi\")");
-		server.waitFor("/script run: cannot find symbol: method brodcast(String)");
+		server.waitFor("/script run: cannot find symbol: method brodcast(String). Did you mean broadcast?");
 		server.send("script run later(1, () -> world(\"nowhere\").getName())");
 		server.waitFor("Error in /script run (later): NullPointerException: ");
 
@@ -3752,7 +3822,7 @@ class ServerE2ETest {
 	void aCompileErrorKeepsTheOldVersion() throws IOException {
 		script("Main", MAIN.replace("log(\"v1 unloaded\");", "lgo(\"oops\");"));
 		server.send("script reload Main");
-		server.waitFor("Main.java line 15: cannot find symbol: method lgo(String)");
+		server.waitFor("Main.java line 15: cannot find symbol: method lgo(String). Did you mean log?");
 		server.waitFor("    lgo(\"oops\");");
 		server.waitFor("    ^");
 		server.waitFor("Main didn't reload (1 error); the old version is still running.");
@@ -4674,7 +4744,7 @@ class ServerE2ETest {
 		assertEquals(List.of(), problems);
 		List<String> expected = new ArrayList<>(List.of(
 				"Error in Tries.java line 9 (recipe): IllegalStateException: This recipe doesn't work: Only 1 SADDLE fits in one place.",
-				"Talk.java line 4: ')' or ',' expected",
+				"Talk.java line 4: ')' or ',' expected. The ( of command is still open.",
 				"Error in Arenas.java line 36 (/e2earena): IllegalStateException: No blocks are saved as \"nothing\" yet. Do that first with"
 						+ " area.save(\"nothing\").",
 				"Error in Things.java line 39 (/e2esaved): IllegalArgumentException: Can't save a CraftInventoryPlayer in variable 'e2e'. Save"
@@ -4685,7 +4755,7 @@ class ServerE2ETest {
 				"Error in Waits.java line 56 (steps): ArithmeticException: / by zero",
 				"Error in Online.java line 32 (fetch): WebException: 127.0.0.1 answers with error 404: there's nothing at this address.",
 				"Error in shared/Bank.java line 5, called by Shop.java line 4 (/e2eshop): IllegalArgumentException: no loans",
-				"shared/Bank.java line 7: cannot find symbol: variable amont",
+				"shared/Bank.java line 7: cannot find symbol: variable amont. Did you mean amount?",
 				"Error in /script run: IllegalArgumentException: 'dimond' isn't an item: Unknown item 'minecraft:dimond' at position 0: <--[HERE]",
 				"Error in /script run: IllegalArgumentException: 'stick[damge=5]' isn't an item: Unknown item component 'minecraft:damge'"
 						+ " at position 6: stick[<--[HERE]",
@@ -4699,11 +4769,11 @@ class ServerE2ETest {
 				"Error in /script run (async): IllegalStateException: Worlds can only come and go on the main thread. Go back to it with"
 						+ " sync(() -> ...).",
 				"Error in Planet.java line 5 (terrain): ArithmeticException: / by zero",
-				"/script run: cannot find symbol: method brodcast(String)",
+				"/script run: cannot find symbol: method brodcast(String). Did you mean broadcast?",
 				"Error in /script run (later): NullPointerException: Cannot invoke \"org.bukkit.World.getName()\""
 						+ " because the return value of \"RunCode.world(String)\" is null",
 				"Error in Main.java line 6 (/e2efail): NumberFormatException: For input string: \"x\"",
-				"Main.java line 15: cannot find symbol: method lgo(String)",
+				"Main.java line 15: cannot find symbol: method lgo(String). Did you mean log?",
 				"Error in Main.java line 8 (load): ArithmeticException: / by zero",
 				"Error in Half.java line 8 (load): NullPointerException: Cannot invoke \"org.bukkit.World.getSpawnLocation()\""
 						+ " because the return value of \"Half.world(String)\" is null",
@@ -4712,12 +4782,14 @@ class ServerE2ETest {
 				"Vars.java line 1: reached end of file while parsing",
 				"Vars.java line 1: reached end of file while parsing"));
 		for (Examples.Mistake mistake : Examples.mistakes()) {
-			expected.addAll(mistake.says().stream().filter(line -> !line.startsWith(" ")).toList());
+			expected.addAll(mistake.says().stream().filter(line -> !line.startsWith(" ") && !line.startsWith("Tip for ")).toList());
 		}
 		assertEquals(expected, scriptErrors);
 	}
 
-	private static final Pattern EXPECTED_WARNING = Pattern.compile("1 failed: Vars\\.|The shared code didn't reload|Can't get the library (no\\.such:thing:1|exp4j) \\(");
+	/** The tips are about Steve, who's there in these tests, and about the mistakes in the docs. The code that they mean has spaces in front of it. */
+	private static final Pattern EXPECTED_WARNING = Pattern.compile("1 failed: Vars\\.|The shared code didn't reload|Can't get the library (no\\.such:thing:1|exp4j) \\("
+			+ "|\\[script\\.java] (?:    |Tip for \\w+\\.java line \\d+: (?:.* is null when |== only looks |wait is for something else ))");
 
 	/** Puts stack traces with the line they belong to. */
 	private static List<String> entries(List<String> lines) {

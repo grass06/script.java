@@ -150,7 +150,7 @@ public final class Examples {
 
 	/** Lines next to Skript only say what's different there, so give them the player and the event they talk about. */
 	private static String withContext(String line) {
-		if (line.matches("(?s)(on|command|playerCommand|every)\\(.*")) return line;
+		if (line.matches("(?s)(on|command|playerCommand|every|chatFormat)\\(.*")) return line;
 		return "on(PlayerDropItemEvent.class, event -> {\n\tPlayer player = event.getPlayer();\n\t" + line + "\n});";
 	}
 

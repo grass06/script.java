@@ -143,11 +143,27 @@ public final class ScriptSource {
 		return addedInFront + text;
 	}
 
+	/** What's in the file. */
+	String text() {
+		return text;
+	}
+
+	/** Where a position in the compiled text is in the file, counted from 0. */
+	int inFile(int position) {
+		return Math.clamp(position - addedInFront.length(), 0, text.length());
+	}
+
 	/** The column in the file, counted from 1, of a position in the compiled text. A tab counts as one character. */
 	public int columnAt(int position) {
-		int inFile = Math.max(0, position - addedInFront.length());
+		int inFile = inFile(position);
 		int before = Math.max(text.lastIndexOf('\n', inFile - 1), text.lastIndexOf('\r', inFile - 1));
 		return inFile - before;
+	}
+
+	/** The line in the file, counted from 1, of a position in the compiled text. */
+	int lineAt(int position) {
+		int inFile = inFile(position);
+		return text.substring(0, inFile).split("\r\n|\r|\n", -1).length;
 	}
 
 	/** A line of the file, counted from 1. Empty when there's no such line. */

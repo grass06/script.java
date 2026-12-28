@@ -55,11 +55,8 @@ public final class ScriptBiome {
 	private Map<SpawnCategory, List<String>> mobs;
 
 	ScriptBiome(ScriptRuntime script, String name) {
-		if (!name.matches("[\\w-]+")) {
-			throw new IllegalArgumentException("'" + name + "' can't be the name of a biome. Use letters, numbers, - and _, like \"moon\".");
-		}
 		this.script = script;
-		this.name = name.toLowerCase(Locale.ROOT);
+		this.name = Marks.key(name, "a biome", "moon");
 		key = new NamespacedKey(Marks.NAMESPACE, this.name);
 	}
 

@@ -67,6 +67,8 @@ final class ScriptManager {
 	private final Map<String, Running> running = new LinkedHashMap<>();
 	/** What went wrong the last time a script was loaded, by name. */
 	private final Map<String, Problem> problems = new HashMap<>();
+	/** Which tips there were the last time, by the name of the script. Saving it again and again shouldn't say the same each time. */
+	private final Map<String, List<CompileError>> tips = new HashMap<>();
 	private Shared shared = Shared.NOTHING;
 	/** What went wrong the last time the shared code was compiled, or null. */
 	private String sharedProblem;
@@ -508,6 +510,7 @@ final class ScriptManager {
 					: "didn't reload" + count(errors) + "; the old version is still used."));
 		}
 		boolean isNew = shared != builds.shared();
+		if (isNew) tellTips(ScriptBuilder.SHARED, builds.sharedTips(), who);
 		shared = builds.shared();
 		return isNew;
 	}
@@ -536,6 +539,7 @@ final class ScriptManager {
 					: name + " didn't reload" + count(build.errors()) + "; the old version is still running.";
 		}
 		unload(name);
+		tellTips(name, build.tips(), who);
 		String problem = start(name, build.version(), settings.of(name), who);
 		if (problem == null) {
 			problems.remove(name);
@@ -547,6 +551,14 @@ final class ScriptManager {
 		return start(name, old.version(), old.runtime().settings(), who) == null
 				? name + " failed to load; the old version was loaded again."
 				: name + " failed to load, and so did the old version.";
+	}
+
+	/** Who loads something with a command hears all of them. */
+	private void tellTips(String name, List<CompileError> found, CommandSender who) {
+		List<CompileError> last = tips.getOrDefault(name, List.of());
+		tips.put(name, found);
+		reporter.tips(who != null ? found : found.stream().filter(tip -> last.stream().noneMatch(old -> old.message().equals(tip.message())
+				&& old.sourceLine().strip().equals(tip.sourceLine().strip()))).toList(), who);
 	}
 
 	private static String count(List<CompileError> errors) {

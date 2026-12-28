@@ -22,11 +22,47 @@ Hello.java line 5: ';' expected
 
 The `^` points at where it went wrong. In the chat that part is red, and a click on it [opens that line in the game](start.md#edit-scripts-in-the-game). When there's more than one error, start with the first: the others often come from it.
 
+For a lot of mistakes, the end of the message says what to do:
+
+```java wrong
+on(PlayerJoinEvent.class) {
+	send(event.getPlayer(), "<green>Hi!");
+}
+```
+
+```text
+Hello.java line 4: ';' expected. The code goes inside of the brackets: on(PlayerJoinEvent.class, event -> { ... });
+    on(PlayerJoinEvent.class) {
+                             ^
+```
+
+## tips
+
+<!-- search: tip warning yellow looks like a mistake equals same text compare ok turn off -->
+
+Some code is fine for Java, but does something else than it looks like. The script runs then, and you get a yellow tip:
+
+```java wrong
+command("boss", (sender, args) -> {
+	if (sender.getName() == "Steve") send(sender, "<green>Hi, boss!");
+});
+```
+
+```text
+Tip for Hello.java line 5: == only looks if it's the same object, and not what's in it. Use sender.getName().equals("Steve").
+    if (sender.getName() == "Steve") send(sender, "<green>Hi, boss!");
+                         ^
+```
+
+There are tips for things that players see in another way than you wrote them, like `<green>` in `player.sendMessage(...)`, for changes that get lost, for numbers without what's behind the point, for what can be `null`, and for some more.
+
+When it's right the way it is, write `// ok` at the end of the line. With `tips: false` in the [settings](start.md#settings) there are none at all.
+
 ## cannot find symbol
 
 <!-- search: symbol unknown typo import method class variable -->
 
-Java doesn't know that name. Look for a typo, and mind capital letters. If it's a class, it may need an [`import`](script.md#imports). Classes of another script have to go to the [shared code](script.md#shared-code).
+Java doesn't know that name. Mostly it's a typo, or a capital letter is wrong. Classes of another script have to go to the [shared code](script.md#shared-code).
 
 ```java wrong
 playerCommand("hi", (player, args) -> {
@@ -35,7 +71,7 @@ playerCommand("hi", (player, args) -> {
 ```
 
 ```text
-Hello.java line 5: cannot find symbol: method sned(Player,String)
+Hello.java line 5: cannot find symbol: method sned(Player,String). Did you mean send?
     sned(player, "<green>Hi!");
     ^
 ```
@@ -52,7 +88,7 @@ command("count", (sender, args) -> uses++);
 ```
 
 ```text
-Hello.java line 5: local variables referenced from a lambda expression must be final or effectively final
+Hello.java line 5: local variables referenced from a lambda expression must be final or effectively final. Make it a field of the class, or use vars.
     command("count", (sender, args) -> uses++);
                                        ^
 ```
@@ -96,7 +132,7 @@ public class Hello extends Script {
 ```
 
 ```text
-Hello.java line 11: unreported exception IOException; must be caught or declared to be thrown
+Hello.java line 11: unreported exception IOException; must be caught or declared to be thrown. Write throws Exception behind the brackets of the method.
     return Files.readAllLines(Path.of("facts.txt"));
                              ^
 ```
@@ -132,10 +168,10 @@ String coins = vars.getInt("coins");
 ```
 
 ```text
-Hello.java line 4: incompatible types: possible lossy conversion from long to int
+Hello.java line 4: incompatible types: possible lossy conversion from long to int. Use long instead of int, or put (int) in front of it.
     int delay = seconds(5);
                        ^
-Hello.java line 5: incompatible types: int cannot be converted to String
+Hello.java line 5: incompatible types: int cannot be converted to String. Put "" + in front of it.
     String coins = vars.getInt("coins");
                               ^
 ```
@@ -152,7 +188,7 @@ int whole = (int) delay;
 
 <!-- search: nullpointerexception npe cannot invoke because is null -->
 
-`null` means that there's nothing, and nothing can't do anything. The message says what it was.
+`null` means that there's nothing, and nothing can't do anything. The message says what it was. For some things that are often `null` you get a [tip](#tips) before that happens.
 
 ```java wrong
 command("where", (sender, args) -> {

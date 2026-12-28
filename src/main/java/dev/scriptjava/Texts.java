@@ -70,7 +70,7 @@ enum Texts {
 	Component with(String... replaced) {
 		TagResolver.Builder names = TagResolver.builder();
 		for (int i = 0; i < replaced.length; i += 2) names.resolver(Placeholder.unparsed(replaced[i], replaced[i + 1]));
-		return MiniMessage.miniMessage().deserialize(text, names.build());
+		return MiniMessage.miniMessage().deserialize(Placeholders.withTags(text), names.build());
 	}
 
 	/** Only for the ones that are a single word. */

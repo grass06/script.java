@@ -127,7 +127,7 @@ class ScriptManagerTest extends ScriptFolderTest {
 		manager.loadAll();
 		write("Welcome.java", script("Welcome", "on(TestEvent.class, event -> log(event.txt()));\n int a = \"b\";"));
 		manager.reload("Welcome", steve.sender());
-		assertEquals("Welcome.java line 3: cannot find symbol: method txt()", steve.messages().getFirst());
+		assertEquals("Welcome.java line 3: cannot find symbol: method txt(). Did you mean text?", steve.messages().getFirst());
 		assertEquals("Welcome didn't reload (2 errors); the old version is still running.", steve.messages().getLast());
 		platform.fire(new TestEvent("still here"));
 		assertEquals("[Welcome] still here", platform.logged().getLast());
@@ -392,7 +392,7 @@ class ScriptManagerTest extends ScriptFolderTest {
 		List<ScriptStatus> status = manager.status();
 		assertEquals(List.of("Bad FAILED", "Good LOADED", "New NEW", "Off DISABLED", "Stale FAILED"),
 				status.stream().map(script -> script.name() + " " + script.state()).toList());
-		assertEquals("Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script", status.get(0).detail());
+		assertEquals("Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script. A script needs public void load() { ... }", status.get(0).detail());
 		assertTrue(status.get(4).detail().endsWith("(the old version is running)"), status.get(4).detail());
 
 		write("Stale.java", says("Stale", ""));

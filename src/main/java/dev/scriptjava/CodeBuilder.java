@@ -37,14 +37,14 @@ final class CodeBuilder {
 		int last = lastStatement(hide(withoutEnd, true));
 		String withEnd = bare.endsWith(";") || bare.endsWith("}") ? bare : bare + ";";
 
-		Build value = compile(returning(withoutEnd, 0), shared);
+		Build value = compile(returning(withoutEnd, 0), code, shared);
 		if (works(value)) return value;
-		Build lastValue = last == 0 ? value : compile(returning(withoutEnd, last), shared);
+		Build lastValue = last == 0 ? value : compile(returning(withoutEnd, last), code, shared);
 		if (works(lastValue)) return lastValue;
-		Build statements = compile("if (true) {\n" + withEnd + "\n} return NOTHING; }", shared);
+		Build statements = compile("if (true) {\n" + withEnd + "\n} return NOTHING; }", code, shared);
 		if (works(statements)) return statements;
 		// In a method that returns something, Java doesn't allow a "return;".
-		Build withReturn = compile("go(); return NOTHING; } void go() throws Throwable {\n" + withEnd + "\n}", shared);
+		Build withReturn = compile("go(); return NOTHING; } void go() throws Throwable {\n" + withEnd + "\n}", code, shared);
 		if (works(withReturn)) return withReturn;
 
 		// The error only makes sense for what the code was meant to be.
@@ -52,7 +52,7 @@ final class CodeBuilder {
 				: !hasError(statements, NOT_A_STATEMENT) ? statements
 				: !hasError(value, NOT_A_STATEMENT) ? value
 				: !hasError(lastValue, NOT_A_STATEMENT) ? lastValue : statements;
-		return new Build(CLASS_NAME, null, List.of(inCode(meant.errors().getFirst(), code)));
+		return new Build(CLASS_NAME, List.of(inCode(meant.errors().getFirst(), code)));
 	}
 
 	/** Replaces comments with spaces, and strings too if you want. Everything else stays where it is. */
@@ -82,15 +82,19 @@ final class CodeBuilder {
 		return "\n" + code.substring(0, last) + "\nreturn\n" + " ".repeat(last) + code.substring(last) + "\n; }";
 	}
 
-	/** @param rest what comes after the start of the method, with the code on line 2 or 4 of it all */
-	private Build compile(String rest, Shared shared) {
+	/**
+	 * @param rest what comes after the start of the method, with the code on line 2 or 4 of it all
+	 * @param code how it was typed
+	 */
+	private Build compile(String rest, String code, Shared shared) {
 		Build build = builder.build(CLASS_NAME, "public class " + CLASS_NAME
 				+ " extends TypedCode { protected Object run() throws Throwable { " + rest + " }", shared);
 		if (!works(build)) return build;
 		// Without a file, errors don't show the line of a class that nobody knows about.
 		Map<String, CompiledClass> classes = new HashMap<>(build.version().classes());
 		classes.replaceAll((_, type) -> new CompiledClass(null, type.bytes()));
-		return new Build(CLASS_NAME, new Version(classes, build.version().mainClass(), build.version().parent()), List.of());
+		return new Build(CLASS_NAME, new Version(classes, build.version().mainClass(), build.version().parent()), List.of(),
+				build.tips().stream().map(tip -> inCode(tip, code)).toList());
 	}
 
 	private static boolean works(Build build) {
@@ -105,6 +109,7 @@ final class CodeBuilder {
 	private static CompileError inCode(CompileError error, String code) {
 		if (error.line() == 0) return new CompileError(PLACE, error.message());
 		int column = error.line() == 2 || error.line() == 4 ? error.column() : code.length() + 1;
-		return new CompileError(PLACE, 0, column, error.message(), code);
+		// It's all in one line, and nobody knows about the ones around it.
+		return new CompileError(PLACE, 0, column, error.message(), error.hint().replaceAll(" in line \\d+", ""), code);
 	}
 }

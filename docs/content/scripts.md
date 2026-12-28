@@ -557,13 +557,8 @@ Gives messages your own look, with a prefix for some players and colors for thos
 public class Chat extends Script {
 	@Override
 	public void load() {
-		on(AsyncChatEvent.class, event -> {
-			Player player = event.getPlayer();
-			String written = plain(event.message());
-			String message = player.hasPermission("chat.colors") ? written : escape(written);
-			String look = prefix(player) + "<gray>" + player.getName() + ": <white>" + message;
-			event.renderer((source, name, original, viewer) -> text(look));
-		});
+		chatFormat((player, message) -> prefix(player) + "<gray>" + player.getName() + ": <white>" + message)
+				.colors("chat.colors");
 	}
 
 	private String prefix(Player player) {
@@ -603,11 +598,7 @@ public class Ranks extends Script {
 			send(sender, "<green>" + who.getName() + " is now: " + args.text("rank"));
 		}).permission("ranks.set");
 
-		on(AsyncChatEvent.class, event -> {
-			Player player = event.getPlayer();
-			Component name = text(rank(player).prefix() + player.getName() + "<gray>: ");
-			event.renderer((source, displayName, message, viewer) -> name.append(message.colorIfAbsent(NamedTextColor.WHITE)));
-		});
+		chatFormat((player, message) -> rank(player).prefix() + player.getName() + "<gray>: <white>" + message);
 	}
 
 	private Rank rank(Player player) {
@@ -1064,6 +1055,45 @@ public class Sidebar extends Script {
 }
 ```
 
+## Tab.java
+
+<!-- search: tablist tab list header footer player list style name server ping tps online count welcome -->
+
+What's above and below the list of players: the name of your server, how many are online, the ping and how well the server runs. Change it in the [settings](script.md#settings). With [Ranks.java](#ranksjava) the names in the list have ranks too.
+
+```java
+public class Tab extends Script {
+	private final List<String> header = setting("header", List.of("",
+			"<gradient:#4DCDA4:#B8F5E0><bold>MY SERVER</bold></gradient>",
+			"<gray>Welcome, <white>{player}<gray>!", ""),
+			"Above the names, line by line");
+	private final List<String> footer = setting("footer", List.of("",
+			"  <gray>Online: <white>{online}   <gray>Ping: {ping}   <gray>TPS: {tps}  ", ""),
+			"Below the names");
+
+	@Override
+	public void load() {
+		on(PlayerJoinEvent.class, event -> show(event.getPlayer()));
+		every(seconds(2), () -> players().forEach(this::show));
+	}
+
+	private void show(Player player) {
+		tabList(player, fill(header, player), fill(footer, player));
+	}
+
+	private String fill(List<String> lines, Player player) {
+		int ping = player.getPing();
+		// 20 is the most, and it's what the server should have
+		double tps = Math.min(20, Bukkit.getTPS()[0]);
+		return String.join("<newline>", lines)
+				.replace("{player}", player.getName())
+				.replace("{online}", "" + players().size())
+				.replace("{ping}", (ping < 100 ? "<green>" : ping < 250 ? "<yellow>" : "<red>") + ping + " ms")
+				.replace("{tps}", (tps > 19 ? "<green>" : tps > 15 ? "<yellow>" : "<red>") + String.format("%.1f", tps));
+	}
+}
+```
+
 ## EventTimer.java
 
 <!-- search: bossbar boss bar timer countdown restart event progress -->
@@ -1429,6 +1459,61 @@ public class Quest extends Script {
 			}
 			default -> send(player, BOB + "Hi " + player.getName() + "! Do you like my bread?");
 		}
+	}
+}
+```
+
+## Achievements.java
+
+<!-- search: achievement advancement quest level progress reward prize mine kill fish monsters ores tab job skill -->
+
+Things to do in a tab of the advancements, and each one has three levels. Players see how far they are when they press L, and get money for every level.
+
+```java
+public class Achievements extends Script {
+	private ScriptAdvancement start;
+
+	@Override
+	public void load() {
+		start = customAdvancement("achievements", Material.NETHER_STAR, "<gold>Achievements", "Do them all and get rich")
+				.needs(0)
+				.background(Material.DEEPSLATE_TILES);
+
+		List<ScriptAdvancement> miner = levels("miner", Material.DIAMOND_PICKAXE, "Miner", "Mine %d ores");
+		on(BlockBreakEvent.class, event -> {
+			if (event.getBlock().getType().name().endsWith("_ORE")) count(miner, event.getPlayer());
+		});
+
+		List<ScriptAdvancement> hunter = levels("hunter", Material.BOW, "Hunter", "Kill %d monsters");
+		on(EntityDeathEvent.class, event -> {
+			Player killer = event.getEntity().getKiller();
+			if (killer != null && event.getEntity() instanceof Monster) count(hunter, killer);
+		});
+
+		List<ScriptAdvancement> fisher = levels("fisher", Material.FISHING_ROD, "Fisher", "Catch %d fish");
+		on(PlayerFishEvent.class, event -> {
+			if (event.getState() == PlayerFishEvent.State.CAUGHT_FISH) count(fisher, event.getPlayer());
+		});
+	}
+
+	/** Makes three in a row, for 10, 100 and 1000. */
+	private List<ScriptAdvancement> levels(String name, Material icon, String title, String text) {
+		List<ScriptAdvancement> levels = new ArrayList<>();
+		ScriptAdvancement before = start;
+		for (int amount = 10; amount <= 1000; amount *= 10) {
+			int prize = amount * 5;
+			before = customAdvancement(name + amount, icon, title + " " + (levels.size() + 1), text.formatted(amount) + " and get " + money(prize))
+					.after(before)
+					.needs(amount)
+					.onDone(player -> money(player).add(prize));
+			levels.add(before);
+		}
+		before.frame(AdvancementDisplay.Frame.CHALLENGE);
+		return levels;
+	}
+
+	private void count(List<ScriptAdvancement> levels, Player player) {
+		for (ScriptAdvancement level : levels) level.add(player, 1);
 	}
 }
 ```

@@ -48,12 +48,12 @@ class SharedCodeTest extends ScriptFolderTest {
 		manager.loadAll();
 		share("Counter.java", "class Counter {\n\tint a = \"b\";\n}");
 		manager.reload("Uses", steve.sender());
-		assertEquals(List.of("shared/Counter.java line 2: incompatible types: String cannot be converted to int", "  int a = \"b\";",
+		assertEquals(List.of("shared/Counter.java line 2: incompatible types: String cannot be converted to int. Integer.parseInt(...) makes a number out of text.", "  int a = \"b\";",
 				"The shared code didn't reload (1 error); the old version is still used."), steve.messages().subList(0, 3));
 		assertMessage("Reloaded Uses in \\d+ ms\\.");
 		assertEquals("[Uses] 2", platform.logged().getLast());
 		assertEquals(new ScriptStatus("shared", State.FAILED,
-				"shared/Counter.java line 2: incompatible types: String cannot be converted to int (the old version is used)"),
+				"shared/Counter.java line 2: incompatible types: String cannot be converted to int. Integer.parseInt(...) makes a number out of text. (the old version is used)"),
 				manager.status().getLast());
 
 		share("Counter.java", COUNTER);
@@ -70,7 +70,7 @@ class SharedCodeTest extends ScriptFolderTest {
 		write("Uses.java", script("Uses", "log(Counter.next());"));
 		manager.loadAll();
 		List<String> logged = platform.logged();
-		assertEquals("shared/Counter.java line 1: reached end of file while parsing", logged.getFirst());
+		assertEquals("shared/Counter.java line 1: reached end of file while parsing. The { in line 1 is never closed.", logged.getFirst());
 		assertTrue(logged.contains("The shared code didn't load (1 error)."), logged.toString());
 		assertTrue(logged.contains("Uses.java line 3: cannot find symbol: variable Counter"), logged.toString());
 		assertTrue(logged.getLast().matches("Loaded 1 script in \\d+ ms\\. 1 failed: Uses\\."), logged.getLast());

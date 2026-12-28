@@ -21,6 +21,7 @@ abstract class RunningScriptTest {
 
 	RunningScriptTest() {
 		Cooldown.clock = platform::currentMillis;
+		Advancements.current = platform.advancements();
 	}
 
 	@BeforeEach

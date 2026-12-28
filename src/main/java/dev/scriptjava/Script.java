@@ -248,6 +248,25 @@ public abstract class Script {
 	}
 
 	/**
+	 * Makes your own advancement, in a tab next to Minecraft's own ones: {@code customAdvancement("miner", Material.IRON_PICKAXE,
+	 * "Miner", "Break 100 stones").needs(100)}. Then use {@code miner.add(player, 1)} for each stone, or {@code
+	 * miner.give(player)} for all of it at once. Players keep what they did when the script reloads.
+	 *
+	 * @param name one word, to recognize it. Players don't see it
+	 * @param icon its picture
+	 * @param title what players see above the text, and in the chat
+	 * @param text what someone has to do for it
+	 */
+	public ScriptAdvancement customAdvancement(String name, Material icon, String title, String text) {
+		return customAdvancement(name, ItemStack.of(icon), title, text);
+	}
+
+	/** Like the other one, with any item as the picture, also one with {@link #texture(ItemStack, String)}. */
+	public ScriptAdvancement customAdvancement(String name, ItemStack icon, String title, String text) {
+		return runtime.customAdvancement(name, icon, title, text);
+	}
+
+	/**
 	 * Asks a player something in the chat: {@code ask(player, "<yellow>What's your pet called?", answer -> ...)}. What they
 	 * write next is the answer, and nobody else sees it. After a minute without one, it doesn't count any more.
 	 */
@@ -614,6 +633,14 @@ public abstract class Script {
 	}
 
 	/**
+	 * Says how messages in the chat look: {@code chatFormat((player, message) -> "<gray>" + player.getName() + ": <white>" +
+	 * message)}. Null leaves a message as it is. The code isn't on the main thread.
+	 */
+	public ChatFormat chatFormat(ChatCallback code) {
+		return runtime.chatFormat(code);
+	}
+
+	/**
 	 * Runs slow code, like reading files or websites, without stopping the server. Most of the Bukkit API doesn't work
 	 * there: go back with {@link #sync}.
 	 */
@@ -961,7 +988,7 @@ public abstract class Script {
 
 	/** Turns text with MiniMessage colours into the component that Paper's methods want. */
 	public static Component text(String text) {
-		return MiniMessage.miniMessage().deserialize(Placeholders.withoutStops(text));
+		return MiniMessage.miniMessage().deserialize(Placeholders.withTags(Placeholders.withoutStops(text)));
 	}
 
 	/**
@@ -979,6 +1006,14 @@ public abstract class Script {
 	public static String escape(String text) {
 		// Not only whole tags: together with other text, half a tag can become one.
 		return Placeholders.stop(text.replace("\\", "\\\\").replace("<", "\\<"));
+	}
+
+	/**
+	 * Makes small capital letters: {@code smallCaps("Hello")} is ʜᴇʟʟᴏ. Tags like {@code <green>} and placeholders still work in
+	 * there.
+	 */
+	public static String smallCaps(String text) {
+		return SmallCaps.of(text);
 	}
 
 	/**
@@ -1314,6 +1349,14 @@ public abstract class Script {
 	/** The enchantment that a script made with {@link #customEnchant(String, String, int)}, also in another script, or null. */
 	public static ScriptEnchant customEnchant(String name) {
 		return ScriptEnchant.ALL.named(name);
+	}
+
+	/**
+	 * The advancement that a script made with {@link #customAdvancement(String, Material, String, String)}, also in another
+	 * script. Null when there's none.
+	 */
+	public static ScriptAdvancement customAdvancement(String name) {
+		return Advancements.current.all.named(name);
 	}
 
 	/** The mob that a script made with {@link #customMob(String, Class, String)}, also in another script. Null when there's none. */

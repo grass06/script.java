@@ -115,7 +115,7 @@ class EditorTest {
 		String more = IntStream.range(0, 20).mapToObj(i -> "    void nothing" + i + "() {}\n").collect(Collectors.joining());
 		String wrong = window().code().replace("\"Hi\")", "\"Hi\"").replaceFirst("}\n$", more + "}\n");
 		press("Save", wrong);
-		assertEquals(List.of("Hello.java line 3: ')' or ',' expected (the old version is running)"), above());
+		assertEquals(List.of("Hello.java line 3: ')' or ',' expected. The ( of command is still open. (the old version is running)"), above());
 		assertEquals("Hello.java, lines 1 to 8 of 26", window().title());
 		assertEquals(List.of("Save", "Lines 9 to 26", "Old versions", "Close"), buttons());
 		assertTrue(window().code().endsWith("void nothing3() {}"), window().code());

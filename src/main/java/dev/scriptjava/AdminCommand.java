@@ -27,7 +27,7 @@ import org.bukkit.inventory.ItemStack;
 
 /** The /script command. */
 final class AdminCommand implements TabExecutor {
-	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "run", "save");
+	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "advancement", "run", "save");
 	/** So many things show in /script info. */
 	private static final int MOST_USES = 8;
 	private static final int MOST_SCRIPTS = 20;
@@ -113,6 +113,7 @@ final class AdminCommand implements TabExecutor {
 			case "item" -> giveItem(sender, args);
 			case "enchant" -> enchant(sender, args);
 			case "mob" -> spawnMob(sender, args);
+			case "advancement" -> giveAdvancement(sender, args);
 			case "run" -> {
 				if (checkCanRunCode(sender)) scripts.run(rest, sender);
 			}
@@ -187,7 +188,23 @@ final class AdminCommand implements TabExecutor {
 		}
 	}
 
-	/** The item, the enchantment or the mob with the name that's the second word. When there's none, it says so and the answer is null. */
+	/** For someone who has it, it's the other way round. That's good for trying it out. */
+	private void giveAdvancement(CommandSender sender, String[] args) {
+		ScriptAdvancement advancement = typed(platform.advancements().all, "advancement", "customAdvancement", args, sender);
+		if (advancement == null) return;
+		if (advancement.needed == 0) {
+			send(sender, NamedTextColor.YELLOW, "Everyone has " + advancement.name + ", because it needs 0 steps.");
+			return;
+		}
+		Player player = typedPlayer("Who gets it? Use /script advancement " + advancement.name + " <player>.", args, 2, sender);
+		if (player == null) return;
+		boolean hadIt = advancement.isDone(player);
+		if (hadIt) advancement.take(player);
+		else advancement.give(player);
+		send(sender, NamedTextColor.GREEN, player.getName() + (hadIt ? " doesn't have " + advancement.name + " any more." : " has " + advancement.name + " now."));
+	}
+
+	/** The item, the enchantment, the mob or the advancement with the name that's the second word. When there's none, it says so and the answer is null. */
 	private static <T> T typed(Marks<T> all, String what, String method, String[] args, CommandSender sender) {
 		List<String> names = all.names();
 		if (names.isEmpty()) {
@@ -256,6 +273,7 @@ final class AdminCommand implements TabExecutor {
 		help(sender, "item <name> [player]", "give someone an item that a script made");
 		help(sender, "enchant <name> [level] [player]", "put an enchantment of a script on what someone holds");
 		help(sender, "mob <name> [player]", "spawn a mob that a script made");
+		help(sender, "advancement <name> [player]", "give someone an advancement of a script, or take it away again");
 		help(sender, "run <code>", "run some Java right away");
 		help(sender, "save", "save the variables now");
 	}
@@ -400,6 +418,9 @@ final class AdminCommand implements TabExecutor {
 			}
 			case "mob" -> {
 				return completeWords(args, ScriptMob.ALL.names(), playerNames());
+			}
+			case "advancement" -> {
+				return completeWords(args, platform.advancements().all.names(), playerNames());
 			}
 			case "enchant" -> {
 				ScriptEnchant enchant = ScriptEnchant.ALL.named(args[1]);

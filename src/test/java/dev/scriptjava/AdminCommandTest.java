@@ -96,10 +96,11 @@ class AdminCommandTest {
 				"/script item <name> [player] - give someone an item that a script made",
 				"/script enchant <name> [level] [player] - put an enchantment of a script on what someone holds",
 				"/script mob <name> [player] - spawn a mob that a script made",
+				"/script advancement <name> [player] - give someone an advancement of a script, or take it away again",
 				"/script run <code> - run some Java right away",
 				"/script save - save the variables now"), steve.messages());
 		run("dance");
-		assertEquals(42, steve.messages().size());
+		assertEquals(44, steve.messages().size());
 	}
 
 	@Test
@@ -226,6 +227,29 @@ class AdminCommandTest {
 	}
 
 	@Test
+	void givesAndTakesTheAdvancementsOfScripts() {
+		FakeSender alex = FakeSender.player("Alex");
+		platform.online.addAll(List.of(steve.player(), alex.player()));
+		run("advancement");
+		ScriptRuntime script = new ScriptRuntime("Quests", "Quests.java", platform, null, null, ScriptSettings.none());
+		script.customAdvancement("start", new FakeItem("map"), "Start", "").needs(0);
+		ScriptAdvancement miner = script.customAdvancement("miner", new FakeItem("stick"), "Miner", "").needs(100);
+		assertEquals(List.of("miner", "start"), complete("advancement", ""));
+		assertEquals(List.of("Alex"), complete("advancement", "miner", "a"));
+		run("advancement", "miner");
+		assertTrue(miner.isDone(steve.player()));
+		run("advancement", "miner");
+		assertEquals(0, miner.count(steve.player()));
+		run("advancement", "Miner", "alex");
+		assertTrue(miner.isDone(alex.player()));
+		run("advancement", "start");
+		assertEquals(List.of("No script has an advancement now. They make one with customAdvancement(\"name\", ...).",
+				"Steve has miner now.", "Steve doesn't have miner any more.", "Alex has miner now.",
+				"Everyone has start, because it needs 0 steps."), steve.messages());
+		script.close();
+	}
+
+	@Test
 	void notEveryoneCanRunCode() {
 		String no = "Operators can't run code or change scripts, because that can do anything on the server's computer."
 				+ " To allow it, change operators-can-run-code in plugins/script.java/config.yml, or give someone the permission script.run.";
@@ -272,7 +296,7 @@ class AdminCommandTest {
 		assertEquals(List.of(
 				"Loaded (2): Good, my games/Parkour",
 				"Failed (1):",
-				"  Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script",
+				"  Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script. A script needs public void load() { ... }",
 				"New, not loaded yet (1): Added",
 				"Disabled (2): -old/Shop, Off"), steve.messages());
 		assertEquals(NamedTextColor.GREEN, steve.received.get(0).color());
@@ -289,7 +313,7 @@ class AdminCommandTest {
 		steve.received.forEach(line -> Stream.concat(Stream.of(line), line.children().stream()).filter(part -> part.clickEvent() != null)
 				.forEach(part -> clicks.put(((TextComponent) part).content().strip(), part.clickEvent().action() + " " + clicked(part))));
 		assertEquals(Map.of("Good", "run_command /script info Good", "my games/Parkour", "run_command /script info my games/Parkour",
-				"Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script",
+				"Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script. A script needs public void load() { ... }",
 				"suggest_command /script reload Bad", "Added", "suggest_command /script reload Added",
 				"Off", "suggest_command /script enable Off", "-old/Shop", "suggest_command /script enable -old/Shop"), clicks);
 	}
@@ -332,7 +356,7 @@ class AdminCommandTest {
 		run("info", "off");
 		run("info", "nothing");
 		assertEquals(List.of("Good was loaded 3 minutes ago.", "It didn't do anything in the last minute.", "Bad doesn't work:",
-				"  Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script", "Off is disabled.",
+				"  Bad.java line 1: Bad is not abstract and does not override abstract method load() in Script. A script needs public void load() { ... }", "Off is disabled.",
 				"There's no script called nothing."), steve.messages());
 
 		steve.received.clear();
@@ -426,7 +450,7 @@ class AdminCommandTest {
 
 	@Test
 	void completesSubcommandsAndScripts() {
-		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "run", "save"), complete(""));
+		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "advancement", "run", "save"), complete(""));
 		assertEquals(List.of("stop"), complete("vscode", ""));
 		assertEquals(List.of("here", "hand"), complete("copy", "H"));
 		assertEquals(List.of("reload"), complete("RE"));

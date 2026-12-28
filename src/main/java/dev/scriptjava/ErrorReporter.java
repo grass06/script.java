@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.logging.Level;
 import java.util.regex.Matcher;
@@ -21,7 +22,9 @@ import org.bukkit.command.ConsoleCommandSender;
 /** Says what's wrong with a script, in the console and in the chat of whoever should know. */
 final class ErrorReporter {
 	private static final int MAX_COMPILE_ERRORS = 20;
+	private static final int MAX_TIPS = 10;
 	private static final long REPEAT_AFTER_MILLIS = 10_000;
+	private static final String TIP = "Tip for ";
 	private static final Pattern PLACE = Pattern.compile("(.+)\\.java line (\\d+)");
 
 	/** One runtime error. It has the type's name instead of the type, which would keep an old script in memory. */
@@ -31,11 +34,17 @@ final class ErrorReporter {
 
 	private final Platform platform;
 	private final LongSupplier clockMillis;
+	private final BooleanSupplier givesTips;
 	private final Map<Seen, Shown> lastShown = new HashMap<>();
 
 	ErrorReporter(Platform platform, LongSupplier clockMillis) {
+		this(platform, clockMillis, () -> true);
+	}
+
+	ErrorReporter(Platform platform, LongSupplier clockMillis, BooleanSupplier givesTips) {
 		this.platform = platform;
 		this.clockMillis = clockMillis;
+		this.givesTips = givesTips;
 	}
 
 	/** @param who also gets the errors in chat, null for all admins */
@@ -43,14 +52,42 @@ final class ErrorReporter {
 		for (CompileError error : errors.subList(0, Math.min(errors.size(), MAX_COMPILE_ERRORS))) {
 			formatCompileError(error).forEach(this::logError);
 			String place = error.file() + " line " + error.line();
-			tell(who, clickable(Component.text(title(error), NamedTextColor.RED), place));
-			if (!code(error).isEmpty()) tell(who, clickable(markedCode(error), place));
+			Component said = Component.text(title(error), NamedTextColor.RED);
+			if (!error.hint().isEmpty()) said = said.append(Component.text(". ")).append(Component.text(error.hint(), NamedTextColor.YELLOW));
+			tell(who, clickable(said, place));
+			if (!code(error).isEmpty()) tell(who, clickable(markedCode(error, NamedTextColor.RED), place));
 		}
 		if (errors.size() > MAX_COMPILE_ERRORS) {
 			String more = "...and " + (errors.size() - MAX_COMPILE_ERRORS) + " more errors.";
 			logError(more);
 			tell(who, Component.text(more, NamedTextColor.RED));
 		}
+	}
+
+	/**
+	 * Says what looks like a mistake in code that works.
+	 *
+	 * @param who also gets it in chat, null for all admins
+	 */
+	void tips(List<CompileError> tips, CommandSender who) {
+		if (!givesTips.getAsBoolean()) return;
+		for (CompileError tip : tips.subList(0, Math.min(tips.size(), MAX_TIPS))) {
+			formatTip(tip).forEach(line -> platform.log(Level.WARNING, line, null));
+			String place = tip.file() + " line " + tip.line();
+			tell(who, clickable(Component.text(TIP + title(tip), NamedTextColor.YELLOW), place));
+			tell(who, clickable(markedCode(tip, NamedTextColor.YELLOW), place));
+		}
+		if (tips.size() > MAX_TIPS) {
+			String more = "...and " + (tips.size() - MAX_TIPS) + " more tips.";
+			platform.log(Level.WARNING, more, null);
+			tell(who, Component.text(more, NamedTextColor.YELLOW));
+		}
+	}
+
+	static List<String> formatTip(CompileError tip) {
+		List<String> lines = formatCompileError(tip);
+		lines.set(0, TIP + lines.getFirst());
+		return lines;
 	}
 
 	/**
@@ -117,7 +154,7 @@ final class ErrorReporter {
 
 	static List<String> formatCompileError(CompileError error) {
 		List<String> lines = new ArrayList<>();
-		lines.add(title(error));
+		lines.add(title(error) + (error.hint().isEmpty() ? "" : ". " + error.hint()));
 		String code = code(error);
 		if (!code.isEmpty()) {
 			lines.add("    " + code);
@@ -165,14 +202,14 @@ final class ErrorReporter {
 		return Math.clamp(error.column() - 1 - indent, 0, code(error).length());
 	}
 
-	/** The line of code, red from the error on. A caret below it wouldn't line up in the chat's font. */
-	private static Component markedCode(CompileError error) {
+	/** The line of code, with a color from the error on. A caret below it wouldn't line up in the chat's font. */
+	private static Component markedCode(CompileError error, NamedTextColor color) {
 		String code = code(error);
 		int column = columnInCode(error);
 		String wrong = code.substring(column);
 		return Component.text("  " + code.substring(0, column), NamedTextColor.GRAY).append(wrong.isEmpty()
-				? Component.text(" <--", NamedTextColor.RED)
-				: Component.text(wrong, NamedTextColor.RED, TextDecoration.UNDERLINED));
+				? Component.text(" <--", color)
+				: Component.text(wrong, color, TextDecoration.UNDERLINED));
 	}
 
 	private void logError(String text) {

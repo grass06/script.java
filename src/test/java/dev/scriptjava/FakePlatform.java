@@ -271,6 +271,8 @@ final class FakePlatform implements Platform {
 	final Map<Player, Form> forms = new HashMap<>();
 	final Map<Player, CodeWindow> windows = new HashMap<>();
 	private final Websites websites = new Websites(this);
+	final FakeAdvancements games = new FakeAdvancements();
+	private final Advancements advancements = new Advancements(this, games);
 	int refreshes;
 	/** When set, async work waits for {@link #finishAsync}. */
 	boolean deferAsync;
@@ -569,6 +571,11 @@ final class FakePlatform implements Platform {
 	@Override
 	public Websites websites() {
 		return websites;
+	}
+
+	@Override
+	public Advancements advancements() {
+		return advancements;
 	}
 
 	@Override

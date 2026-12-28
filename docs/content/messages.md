@@ -31,7 +31,7 @@ send(Bukkit.getConsoleSender(), "<yellow>Only the console sees this.");
 
 <!-- search: color code bold italic underline hex rgb gradient rainbow minimessage format & -->
 
-Colors and styles are tags like `<green>`. A tag counts until the end, or until it's closed with a `/`. Codes like `&a` don't work.
+Colors and styles are tags like `<green>`. A tag counts until the end, or until it's closed with a `/`. Codes like `&a` don't work. Only `§a` does, because text from other plugins can have it.
 
 ```java
 playerCommand("colors", (player, args) -> {
@@ -78,6 +78,22 @@ These are the names, next to the codes you may know:
 
 There's more, like `<newline>` and `<key:key.jump>`. The [MiniMessage docs](https://docs.papermc.io/adventure/minimessage/format/) have all tags. `text("<gold>Hi")` turns the same kind of text into what Paper's own methods want, for example for an item's name.
 
+## small capital letters
+
+<!-- search: smallcaps tosmallcaps tiny font unicode convert sidebar title -->
+
+`smallCaps` turns text into the small capital letters that you see on many servers. Tags and [placeholders](#placeholders) in there still work.
+
+```java
+playerCommand("small", (player, args) -> {
+	send(player, smallCaps("<gold>Welcome to <bold>my server"));
+});
+```
+
+```chat
+<gold>ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ <bold>ᴍʏ ꜱᴇʀᴠᴇʀ
+```
+
 ## click and hover
 
 <!-- search: button link url tooltip run_command suggest_command open_url copy -->
@@ -117,6 +133,36 @@ playerCommand("shout", "<message...>", (player, args) -> {
 	broadcast("<red>" + player.getName() + " shouts: <white>" + escape(args.text("message")));
 });
 ```
+
+## chat format
+
+<!-- search: chatformat look style prefix suffix rank name color message renderer asyncchatevent essentials luckperms %luckperms_prefix% -->
+
+`chatFormat` says how messages in the chat look. The code gets who wrote something, and what they wrote.
+
+```java
+chatFormat((player, message) -> "<gray>" + player.getName() + ": <white>" + message);
+```
+
+```chat
+<gray>Steve: <white>Hi all!
+```
+
+Tags in `message` show as typed, so nobody can send links or colors with it. With `colors`, everyone who has that permission can write in color, with `<red>` or `&c`.
+
+```java
+chatFormat((player, message) -> {
+	String name = "<click:suggest_command:'/msg " + player.getName() + " '><hover:show_text:'<gray>Write to them'>"
+			+ player.getName() + "</hover></click>";
+	return "%luckperms_prefix%" + name + " <dark_gray>» <white>" + message;
+}).colors("my.colors");
+```
+
+[Placeholders](#placeholders) are about who wrote the message. If the code gives `null`, that message looks like always. When more than one script has a `chatFormat`, the one that loaded last counts.
+
+The chat has its own thread, so only put the text together in there. Using `vars` is fine.
+
+[`Chat.java`](scripts.md#chatjava) has prefixes, and [`Ranks.java`](scripts.md#ranksjava) whole ranks.
 
 ## placeholders
 
@@ -276,6 +322,8 @@ playerCommand("alleggs", (player, args) -> {
 ```
 
 The game writes "Advancement Made!" above the first one and "Challenge Complete!" above the second one. With `AdvancementDisplay.Frame.GOAL` it's "Goal Reached!". The item can also be [one with a name or your own picture](textures.md#pictures-on-items).
+
+Nobody can look at it again later. For that you can make [your own advancement](players.md#your-own-advancement).
 
 ## book
 
@@ -439,6 +487,8 @@ on(PlayerJoinEvent.class, event -> {
 });
 ```
 
+[`scripts/Tab.java`](scripts.md#tabjava) has a whole one, with settings.
+
 ## name tag
 
 <!-- search: nametag above head prefix suffix rank team color hide name glow scoreboard tab list order -->
@@ -453,7 +503,7 @@ on(PlayerJoinEvent.class, event -> {
 });
 ```
 
-It's in the tab list too, and in what the game says about them, like "[Staff] Steve drowned". For the chat, see [chat](events.md#chat).
+It's in the tab list too, and in what the game says about them, like "[Staff] Steve drowned". For the chat, see [chat format](#chat-format).
 
 The name in the middle always is the real one. It can have one of the 16 colors that the game has names for, and others turn into the closest of those. With `player.setGlowing(true)` they also glow in that color.
 

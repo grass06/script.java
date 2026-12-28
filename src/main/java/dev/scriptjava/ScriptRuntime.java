@@ -80,6 +80,7 @@ final class ScriptRuntime implements Form.Owner {
 	private boolean hasMenus;
 	private boolean hasItems;
 	private boolean hasEnchants;
+	private boolean hasAdvancements;
 	private boolean hasBiomes;
 	private boolean hasQuestions;
 	private boolean hasStanding;
@@ -87,6 +88,7 @@ final class ScriptRuntime implements Form.Owner {
 	private boolean hasCutscenes;
 	private boolean hasSteps;
 	private boolean hasWebsites;
+	private boolean hasChatFormat;
 	/** Who has a form of this script on the screen. When someone closes one with Escape, nobody tells the server. */
 	private final Set<Player> formViewers = new HashSet<>();
 	/** Null until they're used. */
@@ -464,6 +466,17 @@ final class ScriptRuntime implements Form.Owner {
 		return custom;
 	}
 
+	ScriptAdvancement customAdvancement(String name, ItemStack icon, String title, String text) {
+		ScriptAdvancement custom = new ScriptAdvancement(this, name, icon, title, text);
+		if (closed) return custom;
+		if (!hasAdvancements) {
+			hasAdvancements = true;
+			cleanups.add(() -> platform.advancements().removeAll(this));
+		}
+		platform.advancements().add(custom);
+		return custom;
+	}
+
 	/** The file for it is written as soon as load() is done, or in the next tick. */
 	ScriptBiome customBiome(String name) {
 		ScriptBiome custom = new ScriptBiome(this, name);
@@ -827,6 +840,13 @@ final class ScriptRuntime implements Form.Owner {
 		if (!closed) Placeholders.add(name, this, perPlayer, code);
 	}
 
+	ChatFormat chatFormat(ChatCallback code) {
+		ChatFormat format = new ChatFormat(this, code);
+		format.listen();
+		hasChatFormat = true;
+		return format;
+	}
+
 	void website(String path, WebsiteCallback code) {
 		if (closed) return;
 		if (!hasWebsites) {
@@ -961,6 +981,7 @@ final class ScriptRuntime implements Form.Owner {
 		parts.put("Events", List.copyOf(events));
 		parts.put("Items", ScriptItem.ALL.names(this));
 		parts.put("Enchantments", ScriptEnchant.ALL.names(this));
+		parts.put("Advancements", platform.advancements().all.names(this));
 		parts.put("Biomes", ScriptBiome.ALL.names(this));
 		parts.put("Mobs", ScriptMob.ALL.names(this));
 		parts.put("Placeholders", Placeholders.of(this));
@@ -970,6 +991,7 @@ final class ScriptRuntime implements Form.Owner {
 		if (recipes > 0) others.add(Plural.of(recipes, "recipe"));
 		if (areas != null && areas.count() > 0) others.add(Plural.of(areas.count(), "area"));
 		if (entities != null) others.addAll(entities.counts());
+		if (hasChatFormat) others.add("the look of the chat");
 		parts.put("Also", others);
 		parts.values().removeIf(List::isEmpty);
 		return parts;

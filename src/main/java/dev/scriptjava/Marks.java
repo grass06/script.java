@@ -36,12 +36,25 @@ final class Marks<T> {
 		return name.toLowerCase(Locale.ROOT);
 	}
 
+	/** The same for what players' games know by its name too, because they're strict with those. */
+	static String key(String name, String what, String example) {
+		if (!name.matches("[\\w-]+")) {
+			throw new IllegalArgumentException("'" + name + "' can't be the name of " + what + ". Use letters, numbers, - and _, like \"" + example + "\".");
+		}
+		return name.toLowerCase(Locale.ROOT);
+	}
+
 	void add(ScriptRuntime script, String name, T thing) {
 		all.add(new Named<>(script, name, thing));
 	}
 
 	void removeAll(ScriptRuntime script) {
 		all.removeIf(each -> each.script == script);
+	}
+
+	/** In the order they were made. */
+	List<T> things() {
+		return all.stream().map(Named::thing).toList();
 	}
 
 	List<T> of(ScriptRuntime script) {
