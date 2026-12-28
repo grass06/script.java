@@ -4,23 +4,28 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.scriptjava.BlockKinds.Known;
+import dev.scriptjava.BlockKinds.Look;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.bukkit.NamespacedKey;
 
 /**
  * Makes the resource pack. Each file gets the small JSON files around it that Minecraft wants, for everything a script can do
- * with it. So the pack only depends on what's in the folder, and not on the scripts.
+ * with it. So the pack only depends on what's in the folder and on the own blocks, and not on everything else in the scripts.
  */
 final class PackWriter {
 	/** Bigger pictures can't be in a text. */
@@ -45,6 +50,9 @@ final class PackWriter {
 	/** All files are from the same day, so that the same files are always the same pack. */
 	private static final LocalDateTime DAY = LocalDateTime.of(1980, 1, 1, 0, 0);
 
+	/** Of a mushroom block, in the order of Minecraft. */
+	private static final List<String> SIDES = List.of("down", "east", "north", "south", "up", "west");
+
 	private static final String ASSETS = "assets/" + Marks.NAMESPACE + "/";
 	private static final String ABOUT = """
 			{"pack": {"description": "The pictures and sounds of this server",
@@ -53,6 +61,8 @@ final class PackWriter {
 
 	private final Map<String, byte[]> files = new TreeMap<>();
 	private final Map<String, String> sounds = new TreeMap<>();
+	/** What the kinds of mushroom blocks look like that are own blocks, by the name of the block. */
+	private final Map<String, JsonObject> kinds = new TreeMap<>();
 
 	PackWriter() {
 		put("pack.mcmeta", ABOUT);
@@ -112,8 +122,12 @@ final class PackWriter {
 
 	private void addItem(String name, String model) {
 		put(ASSETS + "models/item/" + name + ".json", model);
-		put(ASSETS + "items/" + name + ".json", """
-				{"model": {"type": "minecraft:model", "model": "%s:item/%s"}}""".formatted(Marks.NAMESPACE, name));
+		put(ASSETS + "items/" + name + ".json", itemModel("item/" + name));
+	}
+
+	private static String itemModel(String model) {
+		return """
+				{"model": {"type": "minecraft:model", "model": "%s:%s"}}""".formatted(Marks.NAMESPACE, model);
 	}
 
 	private static String font(PackFile picture) {
@@ -148,8 +162,12 @@ final class PackWriter {
 		return 0;
 	}
 
-	/** Blockbench doesn't know what the pictures will be called, so their names have to change. */
 	private void addModel(PackFile file, Function<String, PackFile> pictures) {
+		addItem("model/" + file.key(), model(file, pictures).toString());
+	}
+
+	/** Blockbench doesn't know what the pictures will be called, so their names have to change. */
+	private static JsonObject model(PackFile file, Function<String, PackFile> pictures) {
 		JsonObject model;
 		try {
 			model = JsonParser.parseString(new String(file.content(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -168,10 +186,104 @@ final class PackWriter {
 				if (picture != null) textures.addProperty(texture.getKey(), Marks.NAMESPACE + ":item/" + picture.key());
 			}
 		}
-		addItem("model/" + file.key(), model.toString());
+		return model;
+	}
+
+	/**
+	 * @param files finds the pictures or the 3D model in the folder
+	 * @param pictures finds the other pictures for a model
+	 * @throws IllegalArgumentException when one of them isn't there
+	 */
+	void addBlock(Known block, Function<String, PackFile> files, Function<String, PackFile> pictures) {
+		Look look = block.look();
+		JsonObject model;
+		if (look.isModel()) {
+			model = model(files.apply(look.side()), pictures);
+			// It says how big it is in a hand and in a menu, when Blockbench doesn't.
+			if (!model.has("parent")) model.addProperty("parent", "minecraft:block/block");
+		} else {
+			model = cube(look, files);
+		}
+		String name = "block/" + block.name();
+		put(ASSETS + "models/" + name + ".json", model.toString());
+		put(ASSETS + "items/" + name + ".json", itemModel(name));
+		for (int i = 0; i < block.kinds().size(); i++) {
+			JsonObject variant = new JsonObject();
+			variant.addProperty("model", Marks.NAMESPACE + ":" + name);
+			if (look.front() != null && i > 0) variant.addProperty("y", 90 * i);
+			String kind = block.kinds().get(i);
+			int start = kind.indexOf('[');
+			kinds.computeIfAbsent(kind.substring(kind.indexOf(':') + 1, start), _ -> new JsonObject()).add(kind.substring(start + 1, kind.length() - 1), variant);
+		}
+	}
+
+	private JsonObject cube(Look look, Function<String, PackFile> pictures) {
+		String side = blockPicture(look.side(), pictures);
+		JsonObject textures = new JsonObject();
+		String shape = "cube_all";
+		if (look.equals(new Look(look.side(), null, null, null))) {
+			textures.addProperty("all", side);
+		} else {
+			shape = look.front() == null ? "cube_bottom_top" : "orientable_with_bottom";
+			String top = look.top() == null ? side : blockPicture(look.top(), pictures);
+			textures.addProperty("side", side);
+			textures.addProperty("top", top);
+			textures.addProperty("bottom", look.bottom() == null ? top : blockPicture(look.bottom(), pictures));
+			if (look.front() != null) textures.addProperty("front", blockPicture(look.front(), pictures));
+		}
+		JsonObject model = new JsonObject();
+		model.addProperty("parent", "minecraft:block/" + shape);
+		model.add("textures", textures);
+		return model;
+	}
+
+	/** Blocks and items don't share their pictures, so it's there twice. */
+	private String blockPicture(String name, Function<String, PackFile> pictures) {
+		NamespacedKey elsewhere = PackFolder.elsewhere(name);
+		if (elsewhere != null) return elsewhere.getNamespace() + ":" + (elsewhere.getKey().contains("/") ? "" : "block/") + elsewhere.getKey();
+		PackFile picture = pictures.apply(name);
+		if (picture.kind() != PackFile.Kind.PICTURE) throw new IllegalArgumentException(name + " isn't a picture.");
+		String path = "/" + picture.key() + ".png";
+		put(ASSETS + "textures/block" + path, picture.forBlocks());
+		byte[] animation = files.get(ASSETS + "textures/item" + path + ".mcmeta");
+		if (animation != null) put(ASSETS + "textures/block" + path + ".mcmeta", animation);
+		return Marks.NAMESPACE + ":block/" + picture.key();
+	}
+
+	/** Says what the kinds of mushroom blocks look like. The game takes that from several packs together, so all other kinds stay the same. */
+	private void writeKinds() {
+		kinds.forEach((block, own) -> {
+			String path = "assets/minecraft/blockstates/" + block + ".json";
+			JsonObject all = new JsonObject();
+			byte[] others = files.get(path);
+			if (others != null) {
+				try {
+					all = JsonParser.parseString(new String(others, StandardCharsets.UTF_8)).getAsJsonObject();
+				} catch (JsonParseException | IllegalStateException e) {
+					// The game couldn't use it either.
+				}
+			}
+			JsonObject variants = all.get("variants") instanceof JsonObject said ? eachAlone(said) : new JsonObject();
+			own.asMap().forEach(variants::add);
+			all.add("variants", variants);
+			put(path, all.toString());
+		});
+	}
+
+	/** Someone's own pack can say something about several kinds at once, like "up=false". But no kind can be there twice. */
+	private static JsonObject eachAlone(JsonObject variants) {
+		JsonObject alone = new JsonObject();
+		for (int bits = 0; bits < 1 << SIDES.size(); bits++) {
+			int closed = bits;
+			List<String> kind = IntStream.range(0, SIDES.size()).mapToObj(i -> SIDES.get(i) + "=" + ((closed >> i & 1) == 1)).toList();
+			variants.asMap().entrySet().stream().filter(said -> said.getKey().isBlank() || kind.containsAll(List.of(said.getKey().split(",")))).findFirst()
+					.ifPresent(said -> alone.add(String.join(",", kind), said.getValue()));
+		}
+		return alone;
 	}
 
 	byte[] zip() {
+		writeKinds();
 		if (!sounds.isEmpty()) {
 			put(ASSETS + "sounds.json", sounds.entrySet().stream().map(sound -> "\"" + sound.getKey() + "\": " + sound.getValue())
 					.collect(Collectors.joining(",\n", "{", "}")));

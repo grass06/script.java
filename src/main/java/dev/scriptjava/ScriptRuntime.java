@@ -30,6 +30,8 @@ import java.util.stream.IntStream;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -82,8 +84,10 @@ final class ScriptRuntime implements Form.Owner {
 	private boolean hasEnchants;
 	private boolean hasAdvancements;
 	private boolean hasBiomes;
+	private boolean hasBlocks;
 	private boolean hasQuestions;
 	private boolean hasStanding;
+	private boolean hasSeats;
 	private boolean hasForms;
 	private boolean hasCutscenes;
 	private boolean hasSteps;
@@ -144,6 +148,7 @@ final class ScriptRuntime implements Form.Owner {
 			registerCommands();
 			registerRecipes();
 			saveBiomes();
+			saveBlocks();
 			saveSettings();
 			loadedAt = platform.currentMillis();
 			return created;
@@ -477,6 +482,36 @@ final class ScriptRuntime implements Form.Owner {
 		return custom;
 	}
 
+	/** @param title null to make one from the name */
+	ScriptBlock customBlock(String name, String picture, String title, String... lore) {
+		ScriptBlock custom = new ScriptBlock(this, name, picture, title, lore);
+		OwnBlocks blocks = platform.blocks();
+		ScriptBlock other = blocks.all.named(custom.name);
+		if (other != null && other.script != this) {
+			throw new IllegalStateException("Another script already has a block with the name '" + custom.name + "'. Take another name for this one.");
+		}
+		if (closed) return custom;
+		if (!hasBlocks) {
+			hasBlocks = true;
+			cleanups.add(() -> blocks.all.removeAll(this));
+		}
+		blocks.add(custom);
+		if (script != null) later("block", 1, this::saveBlocks);
+		return custom;
+	}
+
+	private void saveBlocks() {
+		if (hasBlocks) platform.blocks().save(this);
+	}
+
+	/** Puts ore and other things into new parts of a world, as long as the script runs. */
+	void addTo(World world, Ground more) {
+		if (closed) return;
+		List<Ground> all = Additions.of(world).all;
+		all.add(more);
+		cleanups.add(() -> all.remove(more));
+	}
+
 	/** The file for it is written as soon as load() is done, or in the next tick. */
 	ScriptBiome customBiome(String name) {
 		ScriptBiome custom = new ScriptBiome(this, name);
@@ -612,6 +647,23 @@ final class ScriptRuntime implements Form.Owner {
 			});
 		}
 		standing.start();
+	}
+
+	void sit(Player player) {
+		watchSeats();
+		Seat.sit(this, player);
+	}
+
+	void sit(Player player, Block block, double height) {
+		watchSeats();
+		Seat.sit(this, player, block, height);
+	}
+
+	private void watchSeats() {
+		if (hasSeats || closed) return;
+		hasSeats = true;
+		cleanups.add(() -> Seat.leaveAll(this));
+		onQuit(Seat::leave);
 	}
 
 	Cutscene cutscene(Player player, long time, List<Location> places) {
@@ -983,6 +1035,7 @@ final class ScriptRuntime implements Form.Owner {
 		parts.put("Enchantments", ScriptEnchant.ALL.names(this));
 		parts.put("Advancements", platform.advancements().all.names(this));
 		parts.put("Biomes", ScriptBiome.ALL.names(this));
+		parts.put("Blocks", platform.blocks().all.names(this));
 		parts.put("Mobs", ScriptMob.ALL.names(this));
 		parts.put("Placeholders", Placeholders.of(this));
 		parts.put("Web pages", platform.websites().of(this));

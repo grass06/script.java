@@ -27,10 +27,12 @@ import org.bukkit.inventory.ItemStack;
 
 /** The /script command. */
 final class AdminCommand implements TabExecutor {
-	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "advancement", "run", "save");
+	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save");
 	/** So many things show in /script info. */
 	private static final int MOST_USES = 8;
 	private static final int MOST_SCRIPTS = 20;
+	/** So many blocks someone gets at once. */
+	private static final int STACK = 64;
 
 	private final ScriptManager scripts;
 	private final Platform platform;
@@ -111,6 +113,7 @@ final class AdminCommand implements TabExecutor {
 			case "copy" -> copy.run(rest.toLowerCase(Locale.ROOT), sender);
 			case "events" -> events.run(sender);
 			case "item" -> giveItem(sender, args);
+			case "block" -> giveBlocks(sender, args);
 			case "enchant" -> enchant(sender, args);
 			case "mob" -> spawnMob(sender, args);
 			case "advancement" -> giveAdvancement(sender, args);
@@ -160,6 +163,14 @@ final class AdminCommand implements TabExecutor {
 		send(sender, NamedTextColor.GREEN, player.getName() + " has a new item: " + item.name + ".");
 	}
 
+	private void giveBlocks(CommandSender sender, String[] args) {
+		ScriptBlock block = typed(platform.blocks().all, "block", "customBlock", args, sender);
+		Player player = block == null ? null : typedPlayer("Who gets it? Use /script block " + block.name + " <player>.", args, 2, sender);
+		if (player == null) return;
+		player.give(block.item(STACK));
+		send(sender, NamedTextColor.GREEN, player.getName() + " has " + STACK + " new blocks: " + block.name + ".");
+	}
+
 	private void enchant(CommandSender sender, String[] args) {
 		ScriptEnchant enchant = typed(ScriptEnchant.ALL, "enchantment", "customEnchant", args, sender);
 		if (enchant == null) return;
@@ -204,11 +215,11 @@ final class AdminCommand implements TabExecutor {
 		send(sender, NamedTextColor.GREEN, player.getName() + (hadIt ? " doesn't have " + advancement.name + " any more." : " has " + advancement.name + " now."));
 	}
 
-	/** The item, the enchantment, the mob or the advancement with the name that's the second word. When there's none, it says so and the answer is null. */
+	/** The item, the block, the enchantment, the mob or the advancement with the name that's the second word. When there's none, it says so and the answer is null. */
 	private static <T> T typed(Marks<T> all, String what, String method, String[] args, CommandSender sender) {
 		List<String> names = all.names();
 		if (names.isEmpty()) {
-			send(sender, NamedTextColor.YELLOW, "No script has " + (what.equals("mob") ? "a " : "an ") + what + " now. They make one with "
+			send(sender, NamedTextColor.YELLOW, "No script has " + ("aei".indexOf(what.charAt(0)) < 0 ? "a " : "an ") + what + " now. They make one with "
 					+ method + "(\"name\", ...).");
 			return null;
 		}
@@ -271,6 +282,7 @@ final class AdminCommand implements TabExecutor {
 		help(sender, "copy <here|hand|block|area>", "get the code for something in the game");
 		help(sender, "events", "see which events happen while you do something");
 		help(sender, "item <name> [player]", "give someone an item that a script made");
+		help(sender, "block <name> [player]", "give someone a block that a script made");
 		help(sender, "enchant <name> [level] [player]", "put an enchantment of a script on what someone holds");
 		help(sender, "mob <name> [player]", "spawn a mob that a script made");
 		help(sender, "advancement <name> [player]", "give someone an advancement of a script, or take it away again");
@@ -415,6 +427,9 @@ final class AdminCommand implements TabExecutor {
 			case "copy" -> options.addAll(CopyCommand.THINGS);
 			case "item" -> {
 				return completeWords(args, ScriptItem.ALL.names(), playerNames());
+			}
+			case "block" -> {
+				return completeWords(args, platform.blocks().all.names(), playerNames());
 			}
 			case "mob" -> {
 				return completeWords(args, ScriptMob.ALL.names(), playerNames());

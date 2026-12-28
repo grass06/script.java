@@ -6,15 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.scriptjava.internal.ScriptClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.Biome;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.generator.ChunkGenerator.ChunkData;
 import org.junit.jupiter.api.Test;
 
@@ -25,9 +29,9 @@ class TerrainTest extends RunningScriptTest {
 	private final FakeWorld world = new FakeWorld("moon");
 	private Terrain terrain;
 
-	/** 16 by 16 blocks from the bottom of the world to the top. Since 26.4.1 the server turns everything solid from its first step into stone. */
-	private static Material[][][] chunk(TerrainGenerator generator, int chunkX, int chunkZ) {
-		Material[][][] blocks = new Material[16][16][HIGHEST - LOWEST + 1];
+	/** 16 by 16 blocks from the bottom of the world to the top: materials, and block data for own blocks. Since 26.4.1 the server turns everything solid from its first step into stone. */
+	private static Object[][][] chunk(TerrainGenerator generator, int chunkX, int chunkZ) {
+		Object[][][] blocks = new Object[16][16][HIGHEST - LOWEST + 1];
 		ChunkData data = FakeWorld.proxy(ChunkData.class, (_, method, args) -> switch (method.getName()) {
 			case "getMinHeight" -> LOWEST;
 			case "getMaxHeight" -> HIGHEST + 1;
@@ -35,7 +39,7 @@ class TerrainTest extends RunningScriptTest {
 				assertNotNull(args[6]);
 				for (int x = (int) args[0]; x < (int) args[3]; x++) {
 					for (int z = (int) args[2]; z < (int) args[5]; z++) {
-						for (int y = (int) args[1]; y < (int) args[4]; y++) blocks[x][z][y - LOWEST] = (Material) args[6];
+						for (int y = (int) args[1]; y < (int) args[4]; y++) blocks[x][z][y - LOWEST] = args[6];
 					}
 				}
 				yield null;
@@ -43,24 +47,24 @@ class TerrainTest extends RunningScriptTest {
 			default -> throw new UnsupportedOperationException(method.toString());
 		});
 		generator.generateNoise(null, new Random(), chunkX, chunkZ, data);
-		for (Material[][] row : blocks) {
-			for (Material[] column : row) Arrays.setAll(column, y -> column[y] == null || column[y] == Material.WATER || column[y] == Material.LAVA ? column[y] : Material.STONE);
+		for (Object[][] row : blocks) {
+			for (Object[] column : row) Arrays.setAll(column, y -> column[y] == null || column[y] == Material.WATER || column[y] == Material.LAVA ? column[y] : Material.STONE);
 		}
 		generator.generateSurface(null, new Random(), chunkX, chunkZ, data);
 		return blocks;
 	}
 
-	private static Material[] column(TerrainGenerator generator, int x, int z) {
+	static Object[] column(TerrainGenerator generator, int x, int z) {
 		return chunk(generator, x >> 4, z >> 4)[x & 15][z & 15];
 	}
 
 	/** From the top, without the air above: "64 GRASS_BLOCK, 63 to 61 DIRT, 60 to -63 STONE, -64 BEDROCK". */
-	private static String describe(Material[] column) {
+	static String describe(Object[] column) {
 		List<String> parts = new ArrayList<>();
 		for (int y = HIGHEST; y >= LOWEST; ) {
 			int from = y;
-			Material type = column[y - LOWEST];
-			while (y >= LOWEST && column[y - LOWEST] == type) y--;
+			Object type = column[y - LOWEST];
+			while (y >= LOWEST && Objects.equals(column[y - LOWEST], type)) y--;
 			if (parts.isEmpty() && type == null) continue;
 			parts.add(from + (from == y + 1 ? "" : " to " + (y + 1)) + " " + (type == null ? "nothing" : type));
 		}
@@ -72,7 +76,7 @@ class TerrainTest extends RunningScriptTest {
 	}
 
 	/** The y of the highest block. */
-	private static int height(Material[] column) {
+	private static int height(Object[] column) {
 		int y = HIGHEST;
 		while (y >= LOWEST && column[y - LOWEST] == null) y--;
 		return y;
@@ -130,6 +134,7 @@ class TerrainTest extends RunningScriptTest {
 		terrain.ground(Material.SAND, Material.STONE).sea(59, Material.LAVA);
 		assertEquals("59 LAVA, 58 SAND, 57 to -63 STONE, -64 BEDROCK", columnAt(0, 0));
 		assertEquals("59 SAND, 58 to -63 STONE, -64 BEDROCK", columnAt(1, 0));
+		assertEquals("Material.STICK isn't a block.", assertThrows(IllegalArgumentException.class, () -> terrain.sea(59, Material.STICK)).getMessage());
 	}
 
 	@Test
@@ -140,6 +145,26 @@ class TerrainTest extends RunningScriptTest {
 		assertEquals("70 GRAVEL, 69 to 67 DIRT, 66 to -63 STONE, -64 BEDROCK", columnAt(1, 3));
 		assertEquals("70 GRASS_BLOCK, 69 to 67 DIRT, 66 to -63 STONE, -64 BEDROCK", columnAt(1, 4));
 		assertEquals("65 to 61 WATER, 60 GRAVEL, 59 to 57 DIRT, 56 to -63 STONE, -64 BEDROCK", columnAt(0, 3));
+
+		BlockData snowy = FakeWorld.data("minecraft:grass_block[snowy=true]");
+		terrain.top((_, _, _) -> snowy);
+		assertEquals("70 " + snowy + ", 69 to 67 DIRT, 66 to -63 STONE, -64 BEDROCK", columnAt(1, 0));
+		// Not under water
+		assertEquals("65 to 61 WATER, 60 to 57 DIRT, 56 to -63 STONE, -64 BEDROCK", columnAt(0, 0));
+	}
+
+	/** The server would stop with an error if it got one of these for its world. */
+	@Test
+	void onlyBlocksCanBeTheGround() throws Throwable {
+		startWithTerrain();
+		String help = " isn't a block. Write one like Material.STONE, or make your own with customBlock.";
+		for (Object wrong : Arrays.asList("stone", 5, null)) {
+			assertEquals(wrong + help, assertThrows(IllegalArgumentException.class, () -> terrain.ground(Material.SAND, wrong)).getMessage());
+		}
+		assertEquals("Material.STICK isn't a block.", assertThrows(IllegalArgumentException.class, () -> terrain.ground(Material.STICK)).getMessage());
+		terrain.top((x, _, _) -> x == 1 ? "stone" : null);
+		assertEquals("64 GRASS_BLOCK, 63 to 61 DIRT, 60 to -63 STONE, -64 BEDROCK", columnAt(1, 0));
+		assertEquals(List.of("Error in Test.java (terrain): IllegalArgumentException: stone" + help), platform.logged());
 	}
 
 	@Test
@@ -181,8 +206,8 @@ class TerrainTest extends RunningScriptTest {
 		int openings = 0;
 		for (int chunkX = -6; chunkX < 6; chunkX++) {
 			for (int chunkZ = 0; chunkZ < 6; chunkZ++) {
-				for (Material[][] row : chunk(generator, chunkX, chunkZ)) {
-					for (Material[] column : row) {
+				for (Object[][] row : chunk(generator, chunkX, chunkZ)) {
+					for (Object[] column : row) {
 						int ground = chunkX < 0 ? 50 : 80;
 						for (int y = LOWEST; y <= ground; y++) {
 							if (column[y - LOWEST] != null) continue;
@@ -213,7 +238,7 @@ class TerrainTest extends RunningScriptTest {
 			for (int x = 0; x < 200 * 16; x++) {
 				Ground.Place place = ground.at(x, z * 500);
 				int y = (int) Math.floor(place.height());
-				Material top = place.part().block(x, 200, 0, 0, false);
+				Material top = place.part().block(x, 200, 0, 0, false).type();
 				found.merge(top, 1, Integer::sum);
 				if (last != null) {
 					// The first and the last one are never neighbours, and there are no walls between them.
@@ -228,7 +253,7 @@ class TerrainTest extends RunningScriptTest {
 		int all = 20 * 200 * 16;
 		assertEquals(3 / 7.0, found.get(Material.SAND) / (double) all, 0.12);
 		assertEquals(1 / 7.0, found.get(Material.GRAVEL) / (double) all, 0.05);
-		Material[][][] chunk = chunk(new TerrainGenerator(ground), 0, 0);
+		Object[][][] chunk = chunk(new TerrainGenerator(ground), 0, 0);
 		assertEquals((int) Math.floor(ground.at(5, 9).height()), height(chunk[5][9]));
 	}
 
@@ -331,7 +356,45 @@ class TerrainTest extends RunningScriptTest {
 		assertThrows(IllegalArgumentException.class, () -> terrain.size(0));
 		assertThrows(IllegalArgumentException.class, () -> terrain.ore(Material.IRON_ORE, 5, 0));
 		assertThrows(IllegalArgumentException.class, () -> terrain.scatter(-1, Material.CACTUS));
+		assertEquals("Ore can't be from y 16 to -60. Write the lower number first.",
+				assertThrows(IllegalArgumentException.class, () -> terrain.ore(Material.IRON_ORE, 5, 4, 16, -60)).getMessage());
 		String message = assertThrows(IllegalArgumentException.class, () -> start(runtime(null), script -> script.terrain(new Terrain[0]))).getMessage();
 		assertEquals("Which parts? For example terrain(plains, mountains).", message);
+	}
+
+	private static String mistake(Runnable code) {
+		return assertThrows(IllegalStateException.class, code::run).getMessage();
+	}
+
+	/** The server goes through the list on other threads, so it can't change all the time. */
+	@Test
+	void otherWorldsCanGetMoreThings() throws Throwable {
+		startWithTerrain();
+		terrain.ore(Material.GOLD_ORE, 1, 4).addTo(world.world());
+		ScriptRuntime another = runtime(new ScriptClassLoader(Map.of(), getClass().getClassLoader()));
+		start(another, script -> script.terrain().biome(Biome.DESERT).scatter(1, Material.CACTUS).addTo(world.world()));
+		assertEquals(1, world.populators.size());
+		Additions additions = (Additions) world.populators.getFirst();
+		assertEquals(2, additions.all.size());
+		runtime.close();
+		assertEquals(1, additions.all.size());
+		assertEquals(Biome.DESERT, additions.all.getFirst().biome);
+		another.close();
+		assertEquals(List.of(), additions.all);
+		assertEquals(1, world.populators.size());
+
+		terrain.addTo(world.world());
+		assertEquals(List.of(), additions.all);
+	}
+
+	@Test
+	void otherWorldsKeepTheirGround() throws Throwable {
+		startWithTerrain();
+		assertEquals("There's nothing to add to moon yet. Say it with ore(...) or scatter(...) first.", mistake(() -> terrain.addTo(world.world())));
+		terrain.ore(Material.GOLD_ORE, 1, 4).height(80);
+		String message = "addTo can only add ore(...) and scatter(...) to a world, so leave out the rest, like height(...). For other ground, make a new world, with world(\"moon\").";
+		assertEquals(message, mistake(() -> terrain.addTo(world.world())));
+		start(runtime(null), script -> assertEquals(message, mistake(() -> script.terrain(script.terrain().ore(Material.GOLD_ORE, 1, 4)).addTo(world.world()))));
+		assertEquals(List.of(), world.populators);
 	}
 }

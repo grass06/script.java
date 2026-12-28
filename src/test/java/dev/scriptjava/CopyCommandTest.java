@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
@@ -19,6 +20,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** /script copy, which gives code for what's in the game. */
 class CopyCommandTest {
@@ -100,6 +102,33 @@ class CopyCommandTest {
 		run("hand");
 		assertEquals(List.of("ItemStack.of(Material.BREAD)", "ItemStack.of(Material.BREAD, 5)", "item(\"diamond_sword[damage=5]\")",
 				"item(\"paper[custom_name=\\\"a\\\\\\\\b\\nc\\\"] 3\")"), copied());
+	}
+
+	@Test
+	void whatScriptsMadeHasAName(@TempDir Path folder) {
+		platform.blocksFile = folder.resolve("blocks.yml");
+		PackFolder.current = new PackFolder(folder, _ -> {});
+		ScriptRuntime script = new ScriptRuntime("Mine", "Mine.java", platform, null, null, ScriptSettings.none());
+		try {
+			steve.hand = item(Material.STICK, 1, null);
+			steve.hand.editPersistentDataContainer(data -> ScriptItem.ALL.mark(data, "wand"));
+			script.customItem("wand", steve.hand);
+			run("hand");
+			assertEquals(List.of("customItem(\"wand\").item()", "ItemStack.of(Material.STICK)"), copied());
+
+			ScriptBlock ruby = script.customBlock("ruby", "minecraft:stone", null);
+			steve.hand = item(Material.POPPED_CHORUS_FRUIT, 1, null);
+			steve.hand.editPersistentDataContainer(data -> platform.blocks().all.mark(data, "ruby"));
+			run("hand");
+			assertEquals("customBlock(\"ruby\").item()", copied().getFirst());
+			steve.lookingAt = world.block(1, 60, -2);
+			ruby.place(steve.lookingAt);
+			run("block");
+			assertEquals(List.of("world(\"world\").getBlockAt(1, 60, -2)", "customBlock(\"ruby\")"), copied());
+		} finally {
+			script.close();
+			PackFolder.current = null;
+		}
 	}
 
 	@Test

@@ -2,7 +2,6 @@ package dev.scriptjava;
 
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import java.util.stream.Stream;
-import org.bukkit.Keyed;
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -10,6 +9,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.EntityShootBowEvent;
@@ -24,9 +24,11 @@ import org.bukkit.inventory.ItemStack;
 /** Sees what players do with the items of one script, and runs the code for it. */
 final class ScriptItems {
 	private final ScriptRuntime script;
+	private final Clicks clicks;
 
 	ScriptItems(ScriptRuntime script) {
 		this.script = script;
+		clicks = new Clicks(script.platform());
 		// Late, so that other scripts and plugins can say no first.
 		script.listen(PlayerInteractEvent.class, EventPriority.HIGH, this::click);
 		script.listen(EntityDamageByEntityEvent.class, EventPriority.HIGH, this::hit);
@@ -41,7 +43,12 @@ final class ScriptItems {
 			if (!event.isCancelled()) shoot(event.getPlayer(), event.getItemStack(), event.getProjectile());
 		});
 		script.listen(ProjectileHitEvent.class, EventPriority.HIGH, this::land);
-		script.listen(PrepareItemCraftEvent.class, EventPriority.HIGH, this::craft);
+		script.listen(PrepareItemCraftEvent.class, EventPriority.HIGH, event -> {
+			if (!Marks.isOurs(event.getRecipe()) && hasOne(Stream.of(event.getInventory().getMatrix()))) event.getInventory().setResult(null);
+		});
+		script.listen(CrafterCraftEvent.class, EventPriority.HIGH, event -> {
+			if (!Marks.isOurs(event.getRecipe()) && hasOne(Marks.items(event))) event.setCancelled(true);
+		});
 		script.listen(PlayerJoinEvent.class, EventPriority.MONITOR,
 				event -> ScriptItem.ALL.of(script).forEach(item -> item.showCooldown(event.getPlayer())));
 	}
@@ -71,8 +78,9 @@ final class ScriptItems {
 		if (item == null || !right && !event.getAction().isLeftClick()) return;
 		PlayerThingCallback<PlayerInteractEvent> code = right ? item.rightClick : item.leftClick;
 		if (code == null) return;
+		boolean isNew = !right || !clicks.isSecondHalf(event);
 		event.setCancelled(true);
-		item.use(player, () -> code.run(player, event));
+		if (isNew) item.use(player, () -> code.run(player, event));
 	}
 
 	private void hit(EntityDamageByEntityEvent event) {
@@ -111,9 +119,7 @@ final class ScriptItems {
 		if (item != null && item.land != null) item.run(() -> item.land.run(player, shot, event));
 	}
 
-	/** A gem that looks like a diamond is no diamond. Only recipes of scripts can use it. */
-	private void craft(PrepareItemCraftEvent event) {
-		if (event.getRecipe() instanceof Keyed recipe && recipe.getKey().getNamespace().equals(Marks.NAMESPACE)) return;
-		if (Stream.of(event.getInventory().getMatrix()).anyMatch(item -> ours(ScriptItem.of(item)) != null)) event.getInventory().setResult(null);
+	private boolean hasOne(Stream<ItemStack> items) {
+		return items.anyMatch(item -> ours(ScriptItem.of(item)) != null);
 	}
 }

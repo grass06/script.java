@@ -94,7 +94,10 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		getServer().getPluginManager().registerEvents(new Worlds(), this);
 		getServer().getPluginManager().registerEvents(new Fireworks(), this);
 		getServer().getPluginManager().registerEvents(new PutAway.Returning(platform), this);
-		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info);
+		OwnBlocks blocks = platform.blocks();
+		blocks.read();
+		OwnBlocks.current = blocks;
+		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info, blocks::known);
 		PackFolder.current = pack;
 		Toasts.current = new Toasts(new BukkitAdvancements(), getLogger()::warning);
 		Advancements.current = platform.advancements();
@@ -108,6 +111,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		getServer().getPluginManager().registerEvents(delivery, this);
 		readPack();
 		settings.whenRead(this::readPack);
+		blocks.whenNew(this::readPack);
 		NewVersion newVersion = new NewVersion(platform, settings, NewVersion::fromHangar);
 		getServer().getPluginManager().registerEvents(newVersion, this);
 		// For when the server is running already and that event is over.
@@ -205,6 +209,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		getServer().getOnlinePlayers().forEach(Worlds::rememberWorld);
 		scripts.unloadAll();
 		Advancements.current.refreshNow();
+		OwnBlocks.current.close();
 		if (Script.vars.isDirty()) save();
 		Discord.finish(LAST_WORDS);
 		pages.close();

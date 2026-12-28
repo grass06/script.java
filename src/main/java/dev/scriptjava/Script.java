@@ -32,6 +32,7 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.LivingEntity;
@@ -235,6 +236,24 @@ public abstract class Script {
 	}
 
 	/**
+	 * Makes a block of your own, with a picture from the folder plugins/script.java/pack: {@code customBlock("ruby_ore",
+	 * "ruby_ore.png", "<red>Ruby ore").like(Material.DIAMOND_ORE).drops(ruby)}. Chain what's special about it, like {@code
+	 * .onClick((player, block) -> ...)}. Players get one with {@code player.give(ore.item())} or /script block.
+	 *
+	 * @param name the server keeps it in the worlds, so don't change it later
+	 * @param picture 16 by 16 pixels, or bigger. "minecraft:stone" takes the one of a block of Minecraft
+	 * @param lore more lines that show below the title of its item
+	 */
+	public ScriptBlock customBlock(String name, String picture, String title, String... lore) {
+		return runtime.customBlock(name, picture, title, lore);
+	}
+
+	/** Like the other one, with a title that comes from the name: "ruby_ore" is "Ruby ore". */
+	public ScriptBlock customBlock(String name, String picture) {
+		return runtime.customBlock(name, picture, null);
+	}
+
+	/**
 	 * Makes an enchantment that does something: {@code customEnchant("lightning", "Lightning", 3).onHit((player, target, level)
 	 * -> ...)}. Put it on an item with {@code lightning.add(item, 1)}, or give someone {@code lightning.book(1)}. Items keep it
 	 * when the script reloads.
@@ -317,6 +336,24 @@ public abstract class Script {
 	 */
 	public boolean standStill(Player player, long time) {
 		return runtime.standStill(player, time);
+	}
+
+	/**
+	 * Lets a player sit on a block, like stairs or a chair of your own: {@code sit(player, block)}. They get up with the key for
+	 * sneaking, or with {@code player.leaveVehicle()}, and are back where they stood. When someone sits there already, nothing happens.
+	 */
+	public void sit(Player player, Block block) {
+		runtime.sit(player, block, Double.NaN);
+	}
+
+	/** Like the other one, for when the seat is higher or lower: {@code sit(player, block, 0.3)} is 0.3 blocks above the bottom of the block. */
+	public void sit(Player player, Block block, double height) {
+		runtime.sit(player, block, height);
+	}
+
+	/** Lets a player sit down on the ground, right where they are. */
+	public void sit(Player player) {
+		runtime.sit(player);
 	}
 
 	/**
@@ -1344,6 +1381,16 @@ public abstract class Script {
 	/** The item that a script made with {@link #customItem(String, ItemStack)}, also in another script. Null when there's none. */
 	public static ScriptItem customItem(String name) {
 		return ScriptItem.ALL.named(name);
+	}
+
+	/** The block that a script made with {@link #customBlock(String, String)}, also in another script. Null when there's none. */
+	public static ScriptBlock customBlock(String name) {
+		return OwnBlocks.current.all.named(name);
+	}
+
+	/** Which block of a script that is in the world: {@code customBlock(event.getBlock())}. Null when it's a normal one. */
+	public static ScriptBlock customBlock(Block block) {
+		return OwnBlocks.current.at(block);
 	}
 
 	/** The enchantment that a script made with {@link #customEnchant(String, String, int)}, also in another script, or null. */

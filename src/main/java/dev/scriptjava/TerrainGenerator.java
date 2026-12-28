@@ -11,6 +11,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 
 /** Makes a world out of its {@link Ground}. The server asks for 16 by 16 blocks at a time, from several threads at once. */
@@ -19,6 +20,7 @@ final class TerrainGenerator extends ChunkGenerator {
 	private static final int SPAWN_REACH = 3000;
 	/** So many blocks above the bottom of the world, there are no tunnels. */
 	private static final int SOLID = 4;
+	private static final AnyBlock BEDROCK = new AnyBlock(Material.BEDROCK);
 
 	/** One place seen from above, filled from the top to the bottom. Many of the same blocks at once are a lot faster than one by one. */
 	private static final class Column {
@@ -27,7 +29,7 @@ final class TerrainGenerator extends ChunkGenerator {
 		private final int z;
 		private int top;
 		/** Null for air. */
-		private Material block;
+		private AnyBlock block;
 
 		private Column(ChunkData chunk, int x, int z) {
 			this.chunk = chunk;
@@ -35,11 +37,41 @@ final class TerrainGenerator extends ChunkGenerator {
 			this.z = z;
 		}
 
-		private void goOnWith(Material next, int y) {
-			if (next == block) return;
-			if (block != null) chunk.setRegion(x, y + 1, z, x + 1, top + 1, z + 1, block);
+		private void goOnWith(AnyBlock next, int y) {
+			if (Objects.equals(next, block)) return;
+			if (block != null) block.fill(chunk, x, z, y + 1, top);
 			block = next;
 			top = y;
+		}
+	}
+
+	/** For the ore and the things in it. */
+	private record Surface(Ground all, LimitedRegion region) implements Scatter.Surface {
+		@Override
+		public int top(int x, int z) {
+			// There has to be room for something on it.
+			return all.top(x, z, region.getWorld().getMinHeight(), region.getWorld().getMaxHeight() - 2);
+		}
+
+		@Override
+		public int floor(int x, int z) {
+			return top(x, z);
+		}
+
+		/** Or a small island would have as much on it as a big one. */
+		@Override
+		public int tries() {
+			return 1;
+		}
+
+		@Override
+		public boolean isAt(Ground kind, int x, int y, int z) {
+			return all.partAt(x, z) == kind;
+		}
+
+		@Override
+		public boolean isStone(Ground kind, int x, int y, int z) {
+			return kind.deepest().isAt(region, x, y, z);
 		}
 	}
 
@@ -88,7 +120,7 @@ final class TerrainGenerator extends ChunkGenerator {
 		int depth = 0;
 		for (int y = Math.max(surface, sea); y >= lowest; y--) {
 			if (y <= surface && part.hasGround(x, y, z)) {
-				Material block = y == lowest && !part.floats() ? Material.BEDROCK : part.block(x, y, z, depth, steep);
+				AnyBlock block = y == lowest && !part.floats() ? BEDROCK : part.block(x, y, z, depth, steep);
 				column.goOnWith(y > lowest + SOLID && part.hasTunnel(x, y, z, surface) ? null : block, y);
 				depth++;
 			} else {
@@ -166,6 +198,12 @@ final class TerrainGenerator extends ChunkGenerator {
 
 	@Override
 	public List<BlockPopulator> getDefaultPopulators(World world) {
-		return List.of(new Scatter(() -> ground));
+		return List.of(new BlockPopulator() {
+			@Override
+			public void populate(WorldInfo world, Random random, int chunkX, int chunkZ, LimitedRegion region) {
+				Ground all = ground;
+				new Scatter(new Surface(all, region), region, random).fill(all.kinds().toList());
+			}
+		});
 	}
 }

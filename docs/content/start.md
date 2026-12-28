@@ -489,6 +489,7 @@ You also need it for these commands. `/sj` works too.
 | `/script copy <what>` | Gives you the code for a place, an item, a block or an area. See [copy from the game](#copy-from-the-game). |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game. See [find an event](events.md#find-an-event). |
 | `/script item <name> [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
+| `/script block <name> [player]` | Gives someone [a block that a script made](blocks.md#your-own-block) |
 | `/script enchant <name> [level] [player]` | Puts [an enchantment that a script made](items.md#your-own-enchantment) on what someone holds |
 | `/script mob <name> [player]` | Spawns [a mob that a script made](world.md#your-own-mob) |
 | `/script advancement <name> [player]` | Gives someone [an advancement that a script made](players.md#your-own-advancement), or takes it away again |

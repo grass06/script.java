@@ -48,7 +48,7 @@ export interface Group {
 }
 
 /** The groups in the order they have on the page. Each one is a file. */
-const GROUPS = ["start", "script", "messages", "events", "commands", "time", "variables", "players", "world", "items", "textures", "games", "server", "scripts", "errors"];
+const GROUPS = ["start", "script", "messages", "events", "commands", "time", "variables", "players", "world", "items", "blocks", "textures", "games", "server", "scripts", "errors"];
 
 export function readContent(folder: string): Group[] {
 	const files = readdirSync(folder).sort();

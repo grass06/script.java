@@ -11,6 +11,7 @@ import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.papermc.paper.adventure.PaperAdventure;
+import io.papermc.paper.entity.LookAnchor;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -28,6 +29,7 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -95,6 +97,7 @@ import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
@@ -139,7 +142,7 @@ public class Robot extends Script {
 
 	@Override
 	public void load() {
-		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|touch|fill|edit|wait|sees|reads|heard|copied|shown|advancements|sounds|maps|flight|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
+		command("robot", "<name> <do:join|returns|leave|use|say|types|click|press|block|touch|fill|edit|wait|sees|reads|heard|copied|shown|advancements|sounds|maps|flight|proxy|face|connects|disconnects> [what...]", (sender, args) -> {
 			String name = args.text("name");
 			String what = args.text("what", "");
 			Game game = games.computeIfAbsent(name, Game::new);
@@ -157,6 +160,7 @@ public class Robot extends Script {
 				}
 				case "click" -> game.click(what.split(" "));
 				case "press" -> game.press(what);
+				case "block" -> game.useMouseOn(what.split(" "));
 				case "touch" -> game.touch(what.split(" "));
 				case "fill" -> game.fill(what.split(" "));
 				case "edit" -> game.edit(what.split(" ", 2));
@@ -324,6 +328,44 @@ class Game {
 			default -> player.connection.handleContainerButtonClick(
 					new ServerboundContainerButtonClickPacket(player.containerMenu.containerId, Integer.parseInt(what)));
 		}
+	}
+
+	/** Looks at a side of a block and presses a mouse button: "right 3 64 3 up". The left one stays down until the block breaks. */
+	void useMouseOn(String[] what) {
+		receiveAll();
+		BlockPos block = new BlockPos(Integer.parseInt(what[1]), Integer.parseInt(what[2]), Integer.parseInt(what[3]));
+		Direction side = Direction.byName(what[4]);
+		Vec3 exact = Vec3.atCenterOf(block).relative(side, 0.5);
+		player.getBukkitEntity().lookAt(exact.x, exact.y, exact.z, LookAnchor.EYES);
+		// In the air, breaking takes longer.
+		player.setOnGround(true);
+		switch (what[0]) {
+			// With something that the game itself can't use there, it says all of this at once.
+			case "right" -> {
+				for (InteractionHand hand : InteractionHand.values()) {
+					player.connection.handleUseItemOn(now(new ServerboundUseItemOnPacket(hand, new BlockHitResult(exact, side, block, false), 1)));
+					player.connection.handleUseItem(now(new ServerboundUseItemPacket(hand, 1, player.getYRot(), player.getXRot())));
+				}
+			}
+			// When the game says too early that it's broken, the server goes on alone and breaks it at the right time.
+			case "left" -> {
+				for (var action : List.of(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)) {
+					player.connection.handlePlayerAction(new ServerboundPlayerActionPacket(action, block, side, 1));
+				}
+			}
+			case "middle" -> player.connection.handlePickItemFromBlock(new ServerboundPickItemFromBlockPacket(block, false));
+			default -> throw new IllegalArgumentException(what[0]);
+		}
+	}
+
+	/** Minecraft 26.2 only knows when a click was when it came through a real connection. Without that, it thinks that someone clicks too fast. */
+	private static <T> T now(T click) {
+		try {
+			click.getClass().getField("timestamp").setLong(click, System.currentTimeMillis());
+		} catch (ReflectiveOperationException e) {
+			// Newer ones do it themselves.
+		}
+		return click;
 	}
 
 	/** Clicks on the mob with this name, or on something of this kind: "Bob right" or "item_frame left". */

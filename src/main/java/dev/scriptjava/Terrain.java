@@ -2,6 +2,7 @@ package dev.scriptjava;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.bukkit.Material;
 import org.bukkit.TreeType;
 import org.bukkit.World;
@@ -29,14 +30,17 @@ public final class Terrain {
 	/** Which block is on top at a place. */
 	@FunctionalInterface
 	public interface Top {
-		/** @return null for the usual one */
-		Material at(int x, int y, int z) throws Exception;
+		/** @return a material or a {@link ScriptBlock}, or null for the usual one */
+		Object at(int x, int y, int z) throws Exception;
 	}
 
-	record Sea(int height, Material liquid) {}
+	record Sea(int height, AnyBlock liquid) {}
 
-	/** @param size how many blocks are at each place */
-	record Ore(Material block, double perChunk, int size) {}
+	/**
+	 * @param size how many blocks are at each place
+	 * @param lowest the lowest y where it can be
+	 */
+	record Ore(AnyBlock block, double perChunk, int size, int lowest, int highest) {}
 
 	/** Something that's on the ground here and there. */
 	record Thing(double perChunk, ThingCallback<Spot> code) {}
@@ -48,9 +52,9 @@ public final class Terrain {
 	/** All of these are null as long as nobody says them. */
 	Height height;
 	Shape shape;
-	List<Material> layers;
+	List<AnyBlock> layers;
 	Top top;
-	Material cliffs;
+	AnyBlock cliffs;
 	Sea sea;
 	Biome biome;
 	/** Instead of the other one, when it's one of a script. */
@@ -91,11 +95,17 @@ public final class Terrain {
 	/**
 	 * What the ground is made of, from the top to the bottom: {@code ground(Material.GRASS_BLOCK, Material.DIRT,
 	 * Material.STONE)}. There's 1 block of the first one and 3 of the next ones, and the last one is all the rest.
+	 *
+	 * @param layers materials, and also {@linkplain ScriptBlock blocks of your own}
 	 */
-	public Terrain ground(Material... layers) {
+	public Terrain ground(Object... layers) {
 		if (layers.length == 0) throw new IllegalArgumentException("Which blocks? For example ground(Material.GRASS_BLOCK, Material.DIRT, Material.STONE).");
-		this.layers = List.of(layers);
+		this.layers = Stream.of(layers).map(this::block).toList();
 		return this;
+	}
+
+	private AnyBlock block(Object block) {
+		return AnyBlock.of(block, script.platform().blocks());
 	}
 
 	/** Puts another block on top at some places: {@code top((x, y, z) -> y > 100 ? Material.SNOW_BLOCK : null)}. */
@@ -106,7 +116,13 @@ public final class Terrain {
 
 	/** What the ground looks like where it's very steep: {@code cliffs(Material.STONE)}. */
 	public Terrain cliffs(Material block) {
-		cliffs = block;
+		cliffs = block(block);
+		return this;
+	}
+
+	/** Like the other one, with a block of your own. */
+	public Terrain cliffs(ScriptBlock block) {
+		cliffs = block(block);
 		return this;
 	}
 
@@ -117,7 +133,7 @@ public final class Terrain {
 
 	/** Like the other one, but it isn't water: {@code sea(40, Material.LAVA)}. */
 	public Terrain sea(int y, Material liquid) {
-		sea = new Sea(y, liquid);
+		sea = new Sea(y, block(liquid));
 		return this;
 	}
 
@@ -172,8 +188,33 @@ public final class Terrain {
 	 * @param size how many blocks are at each place
 	 */
 	public Terrain ore(Material block, double perChunk, int size) {
+		return ore(block, perChunk, size, Integer.MIN_VALUE, Integer.MAX_VALUE);
+	}
+
+	/** Like the other one, with a block of your own: {@code ore(customBlock("ruby_ore"), 8, 6)}. */
+	public Terrain ore(ScriptBlock block, double perChunk, int size) {
+		return ore(block, perChunk, size, Integer.MIN_VALUE, Integer.MAX_VALUE);
+	}
+
+	/**
+	 * Like the other one, but only between two heights: {@code ore(Material.DIAMOND_ORE, 2, 5, -60, 16)}.
+	 *
+	 * @param lowest the lowest y where it can be
+	 * @param highest the highest y
+	 */
+	public Terrain ore(Material block, double perChunk, int size, int lowest, int highest) {
+		return ore(block(block), perChunk, size, lowest, highest);
+	}
+
+	/** Like the other one, with a block of your own. */
+	public Terrain ore(ScriptBlock block, double perChunk, int size, int lowest, int highest) {
+		return ore(block(block), perChunk, size, lowest, highest);
+	}
+
+	private Terrain ore(AnyBlock block, double perChunk, int size, int lowest, int highest) {
 		if (size < 1) throw new IllegalArgumentException("The size has to be 1 or more.");
-		ores.add(new Ore(block, checked(perChunk), size));
+		if (highest < lowest) throw new IllegalArgumentException("Ore can't be from y " + lowest + " to " + highest + ". Write the lower number first.");
+		ores.add(new Ore(block, checked(perChunk), size, lowest, highest));
 		return this;
 	}
 
@@ -184,6 +225,11 @@ public final class Terrain {
 	 */
 	public Terrain scatter(double perChunk, Material block) {
 		return scatter(perChunk, spot -> spot.set(0, 0, 0, block));
+	}
+
+	/** Like the other one, with a block of your own. When it has a front or a 3D model, that looks to a random side. */
+	public Terrain scatter(double perChunk, ScriptBlock block) {
+		return scatter(perChunk, spot -> spot.set(0, 0, 0, block, OwnBlocks.FRONTS.get(spot.random().nextInt(OwnBlocks.FRONTS.size()))));
 	}
 
 	/** Lets trees grow here and there: {@code scatter(2, TreeType.CHERRY)}. */
@@ -221,6 +267,22 @@ public final class Terrain {
 	/** Like the other one, with the sky and the light of the nether or the end: {@code world("moon", World.Environment.THE_END)}. */
 	public World world(String name, World.Environment like) {
 		return Worlds.terrain(name, like, generator(), script::log);
+	}
+
+	/**
+	 * Puts only the ore and what's scattered into a world that's there already, like the normal one: {@code terrain().ore(ruby, 2,
+	 * 4, -60, 16).scatter(0.02, "ruin").addTo(world("world"))}. With a biome, that's only where this biome is. Only places where
+	 * nobody has been yet get it, and it ends with the script.
+	 */
+	public void addTo(World world) {
+		if (!parts.isEmpty() || height != null || shape != null || layers != null || top != null || cliffs != null || sea != null || nature || caves || structures) {
+			throw new IllegalStateException("addTo can only add ore(...) and scatter(...) to a world, so leave out the rest, like height(...). For other ground, make a new world, with world(\"moon\").");
+		}
+		if (ores.isEmpty() && things.isEmpty()) {
+			throw new IllegalStateException("There's nothing to add to " + world.getName() + " yet. Say it with ore(...) or scatter(...) first.");
+		}
+		findBiomes();
+		script.addTo(world, Ground.of(this));
 	}
 
 	TerrainGenerator generator() {

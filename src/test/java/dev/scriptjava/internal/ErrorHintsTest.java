@@ -35,6 +35,10 @@ class ErrorHintsTest {
 				}""");
 		assertHint("The code goes inside of the brackets: on(PlayerJoinEvent.class, event -> { ... });", "on(PlayerJoinEvent) {\n\tlog(1);\n}");
 		assertHint("The code goes inside of the brackets: on(PlayerJoinEvent.class, event -> { ... });", "on(PlayerJoinEvent.class, event) {\n\tlog(1);\n});");
+		assertHint("The code goes inside of the brackets: on(PlayerJoinEvent.class, event -> { ... });", "on(PlayerJoinEvent.class, event) -> {\n\tlog(1);\n});");
+		assertHint("The code goes inside of the brackets: on(PlayerJoinEvent.class, event -> { ... });", "on(PlayerJoinEvent.class, event) -> log(1));");
+		assertHint("The code goes inside of the brackets: command(\"a\", (sender, args) -> { ... });", "command(\"a\", (sender, args)) -> {\n\tlog(1);\n});");
+		assertHint("The code goes inside of the brackets: later(20, () -> { ... });", "later(20) -> {\n\tlog(1);\n});");
 		assertHint("The code goes inside of the brackets: every(seconds(1), () -> { ... });", "every(seconds(1)) {\n\tlog(1);\n}");
 		assertHint("The code goes inside of the brackets: async(() -> { ... });", "async() {\n\tlog(1);\n}");
 		assertHint("The code goes inside of the brackets: command(\"a)\", (sender, args) -> { ... });", "command(\"a)\") {\n\tlog(1);\n}");

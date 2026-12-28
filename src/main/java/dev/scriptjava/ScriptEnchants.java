@@ -43,9 +43,11 @@ final class ScriptEnchants {
 	}
 
 	private final ScriptRuntime script;
+	private final Clicks clicks;
 
 	ScriptEnchants(ScriptRuntime script) {
 		this.script = script;
+		clicks = new Clicks(script.platform());
 		// Late, so that other scripts and plugins can say no first.
 		script.listen(EntityDamageByEntityEvent.class, EventPriority.HIGH, this::hit);
 		script.listen(EntityDamageEvent.class, EventPriority.HIGH, this::hurt);
@@ -141,8 +143,10 @@ final class ScriptEnchants {
 
 	private void click(PlayerInteractEvent event) {
 		if (!event.getAction().isRightClick()) return;
-		for (Found each : on(event.getItem())) {
-			if (each.enchant.rightClick == null || event.useItemInHand() == Event.Result.DENY) continue;
+		List<Found> found = on(event.getItem()).stream().filter(each -> each.enchant.rightClick != null).toList();
+		if (found.isEmpty() || clicks.isSecondHalf(event)) return;
+		for (Found each : found) {
+			if (event.useItemInHand() == Event.Result.DENY) return;
 			each.enchant.run(() -> each.enchant.rightClick.run(event.getPlayer(), each.level, event));
 		}
 	}

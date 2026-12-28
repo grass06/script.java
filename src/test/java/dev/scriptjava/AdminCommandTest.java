@@ -94,13 +94,14 @@ class AdminCommandTest {
 				"/script copy <here|hand|block|area> - get the code for something in the game",
 				"/script events - see which events happen while you do something",
 				"/script item <name> [player] - give someone an item that a script made",
+				"/script block <name> [player] - give someone a block that a script made",
 				"/script enchant <name> [level] [player] - put an enchantment of a script on what someone holds",
 				"/script mob <name> [player] - spawn a mob that a script made",
 				"/script advancement <name> [player] - give someone an advancement of a script, or take it away again",
 				"/script run <code> - run some Java right away",
 				"/script save - save the variables now"), steve.messages());
 		run("dance");
-		assertEquals(44, steve.messages().size());
+		assertEquals(46, steve.messages().size());
 	}
 
 	@Test
@@ -147,6 +148,33 @@ class AdminCommandTest {
 		assertEquals(List.of("Who gets it? Use /script item wand <player>."), console.messages());
 		assertEquals(List.of("got stick"), steve.shown);
 		assertEquals(List.of("got diamond"), alex.shown);
+	}
+
+	@Test
+	void givesTheBlocksOfScripts() throws Exception {
+		FakeSender alex = FakeSender.player("Alex");
+		platform.online.addAll(List.of(steve.player(), alex.player()));
+		platform.blocksFile = settingsFolder.resolve("blocks.yml");
+		run("block");
+		ScriptRuntime script = new ScriptRuntime("Mine", "Mine.java", platform, null, null, ScriptSettings.none());
+		PackFolder.current = new PackFolder(folder, _ -> {});
+		try {
+			script.customBlock("Ruby", "minecraft:stone", null);
+			script.customBlock("moon", "minecraft:stone", null);
+			assertEquals(List.of("moon", "ruby"), complete("block", ""));
+			assertEquals(List.of("Alex"), complete("block", "ruby", "a"));
+			run("block");
+			run("block", "RUBY");
+			run("block", "moon", "alex");
+			assertEquals(Map.of("Blocks", List.of("moon", "ruby")), script.parts());
+		} finally {
+			PackFolder.current = null;
+			script.close();
+		}
+		assertEquals(List.of("No script has a block now. They make one with customBlock(\"name\", ...).", "Which block? These are there: moon, ruby.",
+				"Steve has 64 new blocks: ruby.", "Alex has 64 new blocks: moon."), steve.messages());
+		assertEquals(List.of("got 64 POPPED_CHORUS_FRUIT Ruby"), steve.shown);
+		assertEquals(List.of("got 64 POPPED_CHORUS_FRUIT Moon"), alex.shown);
 	}
 
 	@Test
@@ -450,7 +478,7 @@ class AdminCommandTest {
 
 	@Test
 	void completesSubcommandsAndScripts() {
-		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "enchant", "mob", "advancement", "run", "save"), complete(""));
+		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save"), complete(""));
 		assertEquals(List.of("stop"), complete("vscode", ""));
 		assertEquals(List.of("here", "hand"), complete("copy", "H"));
 		assertEquals(List.of("reload"), complete("RE"));

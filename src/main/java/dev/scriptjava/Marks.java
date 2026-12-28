@@ -4,7 +4,13 @@ import io.papermc.paper.persistence.PersistentDataContainerView;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
+import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Container;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -44,6 +50,16 @@ final class Marks<T> {
 		return name.toLowerCase(Locale.ROOT);
 	}
 
+	/** Whether it's a recipe of a script. Only those can use what scripts made up: a gem that looks like a diamond is no diamond. */
+	static boolean isOurs(Recipe recipe) {
+		return recipe instanceof Keyed named && named.getKey().getNamespace().equals(NAMESPACE);
+	}
+
+	/** What's in a crafter that wants to make something. */
+	static Stream<ItemStack> items(CrafterCraftEvent event) {
+		return event.getBlock().getState(false) instanceof Container crafter ? Stream.of(crafter.getInventory().getContents()) : Stream.empty();
+	}
+
 	void add(ScriptRuntime script, String name, T thing) {
 		all.add(new Named<>(script, name, thing));
 	}
@@ -76,6 +92,11 @@ final class Marks<T> {
 
 	void mark(PersistentDataContainer data, String name) {
 		data.set(key, PersistentDataType.STRING, name);
+	}
+
+	/** Also when no script has it now. */
+	boolean isMarked(PersistentDataContainerView data) {
+		return data.has(key, PersistentDataType.STRING);
 	}
 
 	/** Null when it's a normal one. */

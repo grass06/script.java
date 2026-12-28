@@ -3,6 +3,7 @@ package dev.scriptjava;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.scriptjava.BlockKinds.Known;
 import dev.scriptjava.PackFile.Kind;
 import dev.scriptjava.SourceFolder.Stamp;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -25,8 +27,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 
@@ -52,6 +56,8 @@ final class PackFolder {
 
 	private final Path path;
 	private final Consumer<String> log;
+	/** The own blocks of scripts. They're in the pack too. */
+	private final Supplier<Collection<Known>> blocks;
 	/** By their names. Their content isn't there any more. */
 	private volatile Map<String, PackFile> files = Map.of();
 	private volatile Pack pack;
@@ -61,8 +67,14 @@ final class PackFolder {
 	private long nextLook;
 
 	PackFolder(Path path, Consumer<String> log) {
+		this(path, log, List::of);
+	}
+
+	/** @param blocks other threads ask for them too */
+	PackFolder(Path path, Consumer<String> log, Supplier<Collection<Known>> blocks) {
 		this.path = path;
 		this.log = log;
+		this.blocks = blocks;
 	}
 
 	/** Null when there's nothing in the folder. */
@@ -122,19 +134,30 @@ final class PackFolder {
 				found.remove(file.name());
 			}
 		}
+		int ownBlocks = 0;
+		for (Known block : blocks.get()) {
+			try {
+				writer.addBlock(block, name -> find(name, found), name -> pictureOf(name, found));
+				ownBlocks++;
+			} catch (IllegalArgumentException e) {
+				problems.add("Players can't see the block " + block.name() + ": " + e.getMessage());
+			}
+		}
 		problems.stream().sorted().forEach(log);
 		found.replaceAll((_, file) -> new PackFile(file.name(), file.kind(), file.key(), file.width(), file.height(), null));
 		files = Map.copyOf(found);
-		return change(count == 0 ? null : writer.zip(), count);
+		String content = Stream.of(count == 0 ? "" : Plural.of(count, "file"), ownBlocks == 0 ? "" : Plural.of(ownBlocks, "block"))
+				.filter(what -> !what.isEmpty()).collect(Collectors.joining(", "));
+		return change(content.isEmpty() ? null : writer.zip(), content);
 	}
 
-	private boolean change(byte[] zip, int count) {
+	private boolean change(byte[] zip, String content) {
 		String hash = zip == null ? null : hash(zip);
 		String before = pack == null ? null : pack.hash;
 		if (hash == null ? before == null : hash.equals(before)) return false;
 		pack = zip == null ? null : new Pack(zip, hash);
 		log.accept(zip == null ? "There's no resource pack for players any more." : "The resource pack for players is ready: "
-				+ Plural.of(count, "file") + ", " + size(zip.length) + ".");
+				+ content + ", " + size(zip.length) + ".");
 		return true;
 	}
 
@@ -234,11 +257,15 @@ final class PackFolder {
 	}
 
 	private PackFile find(String name) {
+		return find(name, files);
+	}
+
+	private PackFile find(String name, Map<String, PackFile> files) {
 		String clean = name.replace('\\', '/');
 		PackFile known = files.get(clean);
 		if (known != null) return known;
 		Path file = path.resolve(clean);
-		if (!Files.isRegularFile(file)) throw new IllegalArgumentException(missing(clean));
+		if (!Files.isRegularFile(file)) throw new IllegalArgumentException(missing(clean, files));
 		try {
 			// It's so new that the pack doesn't have it yet.
 			return PackFile.of(clean, Files.readAllBytes(file));
@@ -247,14 +274,18 @@ final class PackFolder {
 		}
 	}
 
-	private String missing(String name) {
+	private String missing(String name, Map<String, PackFile> files) {
 		String start = "There's no \"" + name + "\" in " + PLACE + ". ";
 		if (Files.isRegularFile(path.resolveSibling("pictures").resolve(name))) return start + "It's in the folder pictures, but that one is for maps.";
 		return start + (files.isEmpty() ? "It has no files yet." : files.keySet().stream().sorted().limit(20).collect(Collectors.joining(", ", "It has ", ".")));
 	}
 
 	private PackFile picture(String name) {
-		PackFile file = find(name);
+		return picture(name, files);
+	}
+
+	private PackFile picture(String name, Map<String, PackFile> files) {
+		PackFile file = find(name, files);
 		if (file.kind() != Kind.PICTURE) throw new IllegalArgumentException(name + " isn't a picture.");
 		return file;
 	}
@@ -326,8 +357,13 @@ final class PackFolder {
 		return new NamespacedKey(Marks.NAMESPACE, name);
 	}
 
+	/** Says so when a block can't have this picture or 3D model. */
+	void checkForBlock(String name) {
+		if (elsewhere(name) == null && find(name).kind() == Kind.SOUND) throw new IllegalArgumentException(name + " isn't a picture.");
+	}
+
 	/** In a whole resource pack, and in the ones of other plugins, things have names like "mypack:ruby". Null for the name of a file. */
-	private static NamespacedKey elsewhere(String name) {
+	static NamespacedKey elsewhere(String name) {
 		if (!name.contains(":")) return null;
 		NamespacedKey key = NamespacedKey.fromString(name);
 		if (key == null) throw new IllegalArgumentException("Nothing in a resource pack can be called \"" + name + "\". It looks like mypack:ruby, with small letters.");

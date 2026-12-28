@@ -32,7 +32,7 @@ class DocsTest {
 		for (String method : methods(Script.class)) {
 			if (!Pattern.compile("(?<![.\\w])" + method + "\\(").matcher(examples).find()) missing.add(method);
 		}
-		for (Class<?> type : List.of(ScriptCommand.class, ScriptItem.class, ScriptEnchant.class, ScriptMob.class, ScriptRecipe.class, Task.class, Menu.class, Form.class,
+		for (Class<?> type : List.of(ScriptCommand.class, ScriptItem.class, ScriptBlock.class, ScriptEnchant.class, ScriptMob.class, ScriptRecipe.class, Task.class, Menu.class, Form.class,
 				Storage.class, Trades.class, PlayerMoney.class, Area.class, Terrain.class, ScriptBiome.class, Spot.class, Npc.class, Hologram.class, Picture.class, ScriptEntity.class, Game.class, Cutscene.class, WebRequest.class, WebTask.class, WebException.class, WebPage.class, WebVisit.class)) {
 			for (String method : methods(type)) if (!examples.contains("." + method + "(")) missing.add(method);
 		}
@@ -42,6 +42,11 @@ class DocsTest {
 		for (String method : methods(Args.class)) if (!examples.contains("args." + method + "(")) missing.add("args." + method);
 		for (String method : methods(Answers.class)) if (!examples.contains("answers." + method + "(")) missing.add("answers." + method);
 		assertEquals(List.of(), missing);
+	}
+
+	@Test
+	void thereIsRoomForAsManyBlocksAsItSays() throws IOException {
+		assertTrue(Examples.docsText().contains("There's room for " + BlockKinds.FREE.size() + " of them on a server."));
 	}
 
 	/** On the page, what scripts have by themselves has a color of its own. */

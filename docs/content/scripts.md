@@ -1518,6 +1518,62 @@ public class Achievements extends Script {
 }
 ```
 
+## JumpPads.java
+
+<!-- search: jump pad launch boost trampoline own block fly pressure plate push velocity step recipe -->
+
+A [block of its own](blocks.md#clicks-and-steps) that throws players through the air, without fall damage. You can craft it, or get it with `/script block jump_pad`. Look at one and use `/jumppad 2 0` to change how far up and forward it goes.
+
+```java
+public class JumpPads extends Script {
+	private final double up = setting("up", 1.0, "How far up new ones throw players");
+	private final double forward = setting("forward", 1.5, "How far they throw them forward");
+
+	/** Who's in the air now. */
+	private final Set<Player> flying = new HashSet<>();
+
+	@Override
+	public void load() {
+		// These pictures are from Minecraft itself, so it doesn't need any files
+		ScriptBlock pad = customBlock("jump_pad", "minecraft:redstone_block", "<red>Jump pad", "<gray>Step on it!")
+				.top("minecraft:target_top")
+				.like(Material.IRON_BLOCK)
+				.onStep(this::jump);
+
+		recipe(pad.item(2), "RSR", "III")
+				.with('R', Material.REDSTONE)
+				.with('S', Material.SLIME_BALL)
+				.with('I', Material.IRON_INGOT);
+
+		playerCommand("jumppad", "<up:decimal> <forward:decimal>", (player, args) -> {
+			Block block = player.getTargetBlockExact(5);
+			if (block == null || !pad.is(block)) {
+				send(player, "<red>Look at a jump pad first.");
+				return;
+			}
+			vars.of(block).set("up", args.decimal("up"));
+			vars.of(block).set("forward", args.decimal("forward"));
+			send(player, "<green>Try it!");
+		}).permission("jumppads.change");
+
+		on(EntityDamageEvent.class, event -> {
+			if (event.getCause() != EntityDamageEvent.DamageCause.FALL) return;
+			if (flying.remove(event.getEntity())) event.setCancelled(true);
+		});
+		on(PlayerQuitEvent.class, event -> flying.remove(event.getPlayer()));
+	}
+
+	private void jump(Player player, Block block) {
+		Vector way = player.getLocation().getDirection()
+				.multiply(vars.of(block).getDouble("forward", forward))
+				.setY(vars.of(block).getDouble("up", up));
+		player.setVelocity(way);
+		sound(player.getLocation(), Sound.ENTITY_BREEZE_JUMP);
+		flying.add(player);
+	}
+}
+```
+
 ## Boss.java
 
 <!-- search: boss giant zombie fight daily event damage top prizes loot jump attack slam minions world boss -->
@@ -1594,6 +1650,49 @@ public class Boss extends Script {
 			if (place < prizes.size()) player.give(item(prizes.get(place)));
 			place++;
 		}
+	}
+}
+```
+
+## Sit.java
+
+<!-- search: chair stairs slab seat sitting down bench sofa rest relax gsit -->
+
+`/sit` lets players sit down where they are. On stairs and slabs they can also sit with a right click, when they have nothing in their hand.
+
+```java
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.type.Slab;
+import org.bukkit.block.data.type.Stairs;
+
+public class Sit extends Script {
+	private final boolean clicks = setting("clicks", true, "Whether a right click on stairs and slabs works too");
+
+	@Override
+	public void load() {
+		playerCommand("sit", (player, args) -> {
+			if (player.isInsideVehicle()) player.leaveVehicle();
+			else if (player.isOnGround()) sit(player);
+			else send(player, "<red>There's nothing to sit on.");
+		});
+
+		on(PlayerInteractEvent.class, EventPriority.HIGH, event -> {
+			if (!clicks || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+			// Another script or plugin can say no
+			if (event.useInteractedBlock() == Event.Result.DENY) return;
+			if (event.getHand() != EquipmentSlot.HAND || event.hasItem() || event.getPlayer().isSneaking()) return;
+			if (isSeat(event.getClickedBlock())) sit(event.getPlayer(), event.getClickedBlock());
+		});
+	}
+
+	/** Only the lower halves, and only when there's room for someone. */
+	private boolean isSeat(Block block) {
+		if (!block.getRelative(BlockFace.UP).isPassable()) return false;
+		return switch (block.getBlockData()) {
+			case Stairs stairs -> stairs.getHalf() == Bisected.Half.BOTTOM;
+			case Slab slab -> slab.getType() == Slab.Type.BOTTOM;
+			default -> false;
+		};
 	}
 }
 ```

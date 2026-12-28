@@ -4,6 +4,7 @@ import java.util.Random;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.TreeType;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
@@ -81,6 +82,16 @@ public final class Spot {
 			if (get(x, other, z) == before.getMaterial()) region.setType(this.x + x, this.y + other, this.z + z, Material.AIR);
 		}
 		region.setBlockData(this.x + x, this.y + y, this.z + z, block);
+	}
+
+	/** Like the other one, for a {@linkplain ScriptBlock block of your own}. When it has a front, that one looks to the north. */
+	public void set(int x, int y, int z, ScriptBlock block) {
+		set(x, y, z, block, BlockFace.NORTH);
+	}
+
+	/** Like the other one, and its front looks to this side: {@code spot.set(0, 0, 0, oven, BlockFace.EAST)}. */
+	public void set(int x, int y, int z, ScriptBlock block, BlockFace front) {
+		if (isThere(x, y, z)) block.script.platform().blocks().put(block, this, x, y, z, front);
 	}
 
 	private boolean isThere(int x, int y, int z) {

@@ -1,5 +1,7 @@
 package dev.scriptjava;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -43,6 +45,9 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 	/** Where a PNG file says how big it is. */
 	private static final int PNG_WIDTH = 16;
 	private static final int PNG_HEIGHT = 20;
+	/** Minecraft makes smaller ones of them for blocks far away, again and again half as big. Only these sizes are good for that, and what's twice as big. */
+	private static final int SMALLEST_ON_BLOCK = 16;
+	private static final int LARGEST_ON_BLOCK = 512;
 
 	/** @throws IllegalArgumentException when Minecraft can't use it, with the reason */
 	static PackFile of(String name, byte[] content) {
@@ -74,19 +79,19 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 	}
 
 	private static PackFile picture(String name, String key, byte[] content) {
-		byte[] png = content;
-		if (!startsWith(content, PNG)) {
-			BufferedImage image = read(name, content);
-			ByteArrayOutputStream written = new ByteArrayOutputStream();
-			try {
-				ImageIO.write(image, "png", written);
-			} catch (IOException e) {
-				throw unreadable(name);
-			}
-			png = written.toByteArray();
-		}
+		byte[] png = startsWith(content, PNG) ? content : png(name, read(name, content));
 		if (png.length < PNG_HEIGHT + 4) throw unreadable(name);
 		return new PackFile(name, Kind.PICTURE, key, number(png, PNG_WIDTH), number(png, PNG_HEIGHT), png);
+	}
+
+	private static byte[] png(String name, BufferedImage image) {
+		ByteArrayOutputStream written = new ByteArrayOutputStream();
+		try {
+			ImageIO.write(image, "png", written);
+		} catch (IOException e) {
+			throw unreadable(name);
+		}
+		return written.toByteArray();
 	}
 
 	/** Its pixels. */
@@ -133,5 +138,19 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 
 	String size() {
 		return width + " x " + height + " pixels";
+	}
+
+	/** The same picture in a size that's good for blocks. With one that isn't, all blocks of the game would look rough from far away. */
+	byte[] forBlocks() {
+		int size = Math.clamp(Integer.highestOneBit(2 * width - 1), SMALLEST_ON_BLOCK, LARGEST_ON_BLOCK);
+		int allPictures = isFilm() ? height / width * size : size;
+		if (width == size && height == allPictures) return content;
+		BufferedImage good = new BufferedImage(size, allPictures, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = good.createGraphics();
+		// When it gets bigger, its pixels stay sharp.
+		if (width > size) graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+		graphics.drawImage(image(), 0, 0, size, allPictures, null);
+		graphics.dispose();
+		return png(name, good);
 	}
 }

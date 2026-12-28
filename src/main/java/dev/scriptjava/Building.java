@@ -1,6 +1,7 @@
 package dev.scriptjava;
 
-import org.bukkit.Material;
+import java.util.Map;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.generator.LimitedRegion;
@@ -15,13 +16,16 @@ final class Building {
 	private static final int FOUNDATION = 12;
 
 	private final Structure blocks;
+	/** The ones of scripts among them. */
+	private final Map<BlockVector, OwnBlocks.Saved> own;
 
-	Building(String name, Structure blocks) {
+	Building(String name, Structure blocks, OwnBlocks own) {
 		BlockVector size = blocks.getSize();
 		if (Math.max(size.getBlockX(), size.getBlockZ()) > MOST) {
 			throw new IllegalArgumentException("\"" + name + "\" is too big. It can be up to " + MOST + " blocks wide.");
 		}
 		this.blocks = blocks;
+		this.own = own.in(blocks);
 	}
 
 	void place(Spot spot) {
@@ -34,19 +38,31 @@ final class Building {
 		int lowX = low(spot.x(), sizeX, region.getCenterBlockX());
 		int lowZ = low(spot.z(), sizeZ, region.getCenterBlockZ());
 		int lowY = spot.y() - 1;
-		Material earth = spot.get(0, -2, 0);
+		// Its data, because it can also be a block of a script.
+		BlockData earth = region.getBlockData(spot.x(), Math.max(spot.y() - 2, region.getWorld().getMinHeight()), spot.z());
 
 		// It turns around the corner that's put somewhere, so that isn't always the lowest one.
 		int cornerX = turn == StructureRotation.CLOCKWISE_90 || turn == StructureRotation.CLOCKWISE_180 ? lowX + sizeX - 1 : lowX;
 		int cornerZ = turn == StructureRotation.CLOCKWISE_180 || turn == StructureRotation.COUNTERCLOCKWISE_90 ? lowZ + sizeZ - 1 : lowZ;
 		blocks.place(region, new BlockVector(cornerX, lowY, cornerZ), false, turn, Mirror.NONE, 0, 1, spot.random());
+		own.forEach((place, block) -> {
+			int x = place.getBlockX();
+			int z = place.getBlockZ();
+			for (int i = 0; i < turn.ordinal(); i++) {
+				int before = x;
+				x = -z;
+				z = before;
+			}
+			int y = lowY + place.getBlockY();
+			if (region.isInRegion(cornerX + x, y, cornerZ + z)) block.put(region, cornerX + x, y, cornerZ + z, turn.ordinal());
+		});
 
-		if (!earth.isSolid()) return;
+		if (!earth.getMaterial().isSolid()) return;
 		for (int x = lowX; x < lowX + sizeX; x++) {
 			for (int z = lowZ; z < lowZ + sizeZ; z++) {
 				if (!region.getType(x, lowY, z).isSolid()) continue;
 				for (int y = lowY - 1; y > lowY - FOUNDATION && region.isInRegion(x, y, z) && !region.getType(x, y, z).isSolid(); y--) {
-					region.setType(x, y, z, earth);
+					region.setBlockData(x, y, z, earth);
 				}
 			}
 		}

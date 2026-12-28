@@ -204,6 +204,11 @@ public final class Area {
 		for (Block block : blocks()) block.setType(type);
 	}
 
+	/** Like the other one, with a {@linkplain ScriptBlock block of your own}. */
+	public void fill(ScriptBlock own) {
+		for (Block block : blocks()) own.place(block);
+	}
+
 	/**
 	 * Makes it another biome, with other colors, weather and mobs: {@code swamp.fullHeight().biome(Biome.SWAMP)}. The blocks
 	 * stay the same. When it's big, this goes on for some seconds, so that the server doesn't have to wait.

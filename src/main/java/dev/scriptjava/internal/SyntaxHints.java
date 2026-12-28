@@ -69,15 +69,15 @@ final class SyntaxHints {
 	private String code(String error, String message, int at) {
 		char before = code.charAt(code.before(at));
 		char next = code.charAt(code.from(at));
-		// on(SomeEvent.class) { ... }
-		if (message.equals("';' expected") && before == ')' && next == '{') {
+		// on(SomeEvent.class) { ... } and on(SomeEvent.class, event) -> { ... });
+		if (message.equals("';' expected") && before == ')' && isCode(code.from(at))) {
 			int close = code.before(at);
 			String right = withCode(code.openAround(close), close);
 			return right == null ? null : "The code goes inside of the brackets: " + right;
 		}
 		// playerCommand("home", (player, args)) { ... }
 		int bracket = code.from(at);
-		if (message.equals("-> expected") && next == ')' && code.charAt(code.from(bracket + 1)) == '{') {
+		if (message.equals("-> expected") && next == ')' && isCode(code.from(bracket + 1))) {
 			String right = withCode(code.openAround(bracket), bracket);
 			if (right != null) return "The code goes inside of the brackets: " + right;
 		}
@@ -95,6 +95,10 @@ final class SyntaxHints {
 			return right == null ? null : "There's something missing before the {: " + right;
 		}
 		return null;
+	}
+
+	private boolean isCode(int at) {
+		return code.charAt(at) == '{' || code.charAt(at) == '-' && code.charAt(at + 1) == '>';
 	}
 
 	/**

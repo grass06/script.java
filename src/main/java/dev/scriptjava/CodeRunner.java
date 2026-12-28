@@ -93,7 +93,7 @@ final class CodeRunner {
 	private static Component answer(Object value) {
 		// Things that do something, and nothing anyone could read.
 		boolean isDone = switch (value) {
-			case Task _, ScriptCommand _, ScriptItem _, ScriptRecipe _, ScriptEntity<?> _, Menu _, Form _ -> true;
+			case Task _, ScriptCommand _, ScriptItem _, ScriptBlock _, ScriptRecipe _, ScriptEntity<?> _, Menu _, Form _ -> true;
 			case null, default -> value == TypedCode.NOTHING;
 		};
 		if (isDone) return Component.text("Done.", NamedTextColor.GREEN);

@@ -23,9 +23,9 @@ You don't have to make a resource pack. script.java puts all files of that folde
 
 | File | What you can do with it |
 |---|---|
-| PNG, or another picture | Put it on items, [in texts](#icons-in-texts), [behind menus](#menu-background) or [on armor](#armor-and-hats) |
+| PNG, or another picture | Put it on items, [on blocks](blocks.md#your-own-block), [in texts](#icons-in-texts), [behind menus](#menu-background) or [on armor](#armor-and-hats) |
 | OGG | Play it as [a sound](#your-own-sounds) |
-| JSON from Blockbench | Give items [a 3D model](#3d-models) |
+| JSON from Blockbench | Give items [a 3D model](#3d-models), or [make blocks with it](blocks.md#blocks-with-3d-models) |
 
 Files can also be in folders, like `texture(item, "gems/ruby.png")`. When Minecraft can't use one of them, the console says why.
 
@@ -107,6 +107,8 @@ playerCommand("statue", (player, args) -> {
 ```
 
 How big it is in the hand, on the head and in the world is what you choose in Blockbench under "Display".
+
+For chairs, lamps and other things that players place, [make a block with it](blocks.md#blocks-with-3d-models).
 
 ## your own sounds
 

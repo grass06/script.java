@@ -35,9 +35,9 @@ final class Ground {
 	private final ScriptRuntime script;
 	private final Terrain.Height height;
 	private final Terrain.Shape shape;
-	private final List<Material> layers;
+	private final List<AnyBlock> layers;
 	private final Terrain.Top top;
-	private final Material cliffs;
+	private final AnyBlock cliffs;
 	final Terrain.Sea sea;
 	/** Null for the usual one. */
 	final Biome biome;
@@ -59,7 +59,7 @@ final class Ground {
 		script = null;
 		height = null;
 		shape = null;
-		layers = List.of(Material.GRASS_BLOCK, Material.DIRT, Material.STONE);
+		layers = Stream.of(Material.GRASS_BLOCK, Material.DIRT, Material.STONE).map(AnyBlock::new).toList();
 		top = null;
 		cliffs = null;
 		sea = null;
@@ -192,17 +192,18 @@ final class Ground {
 	 * @param depth how many blocks of the ground are above it
 	 * @param steep only when there are cliffs
 	 */
-	Material block(int x, int y, int z, int depth, boolean steep) {
+	AnyBlock block(int x, int y, int z, int depth, boolean steep) {
 		if (steep && depth <= LAYER * Math.max(1, layers.size() - 2)) return cliffs;
 		if (depth > 0) return layers.get(Math.min((depth - 1) / LAYER + 1, layers.size() - 1));
-		Material block = or(topAt(x, y, z), layers.getFirst());
+		AnyBlock block = or(topAt(x, y, z), layers.getFirst());
 		return sea == null || y >= sea.height() ? block : withoutGrass(block);
 	}
 
-	private Material topAt(int x, int y, int z) {
+	private AnyBlock topAt(int x, int y, int z) {
 		if (top == null) return null;
 		try {
-			return top.at(x, y, z);
+			Object block = top.at(x, y, z);
+			return block == null ? null : AnyBlock.of(block, script.platform().blocks());
 		} catch (Throwable error) {
 			script.report("terrain", error);
 			return null;
@@ -210,10 +211,10 @@ final class Ground {
 	}
 
 	/** These die under water. */
-	private static Material withoutGrass(Material block) {
-		return switch (block) {
-			case GRASS_BLOCK, MYCELIUM -> Material.DIRT;
-			case CRIMSON_NYLIUM, WARPED_NYLIUM -> Material.NETHERRACK;
+	private static AnyBlock withoutGrass(AnyBlock block) {
+		return switch (block.type()) {
+			case GRASS_BLOCK, MYCELIUM -> new AnyBlock(Material.DIRT);
+			case CRIMSON_NYLIUM, WARPED_NYLIUM -> new AnyBlock(Material.NETHERRACK);
 			default -> block;
 		};
 	}
@@ -227,7 +228,7 @@ final class Ground {
 	}
 
 	/** The one that ore is in. */
-	Material deepest() {
+	AnyBlock deepest() {
 		return layers.getLast();
 	}
 

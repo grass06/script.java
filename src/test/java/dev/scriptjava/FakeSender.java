@@ -22,6 +22,7 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Entity;
@@ -73,6 +74,8 @@ final class FakeSender implements InvocationHandler {
 	boolean flies;
 	/** Who this one looks through. */
 	Entity target;
+	/** What this one sits on. */
+	Entity vehicle;
 	int food = 20;
 	/** What this one holds, and what's in the other hand. */
 	ItemStack hand;
@@ -84,6 +87,7 @@ final class FakeSender implements InvocationHandler {
 	final ItemStack[] hotbar = new ItemStack[9];
 	/** Whether another plugin says no when something opens. */
 	boolean canOpen = true;
+	boolean sneaks;
 	/** The block in the middle of the screen, or null. */
 	Block lookingAt;
 	final List<Location> particles = new ArrayList<>();
@@ -191,6 +195,16 @@ final class FakeSender implements InvocationHandler {
 			case "getTargetBlockExact" -> {
 				return lookingAt;
 			}
+			case "isSneaking" -> {
+				return sneaks;
+			}
+			case "getFacing" -> {
+				return new BlockFace[] {BlockFace.SOUTH, BlockFace.WEST, BlockFace.NORTH, BlockFace.EAST}[Math.floorMod(Math.round(place.getYaw() / 90), 4)];
+			}
+			case "swingHand" -> {
+				shown.add("swings " + args[0]);
+				return null;
+			}
 			case "spawnParticle" -> {
 				particles.add(new Location(place.getWorld(), (double) args[1], (double) args[2], (double) args[3]));
 				return null;
@@ -237,8 +251,20 @@ final class FakeSender implements InvocationHandler {
 				flies = (boolean) args[0];
 				return null;
 			}
-			case "leaveVehicle", "eject" -> {
+			case "leaveVehicle" -> {
+				vehicle = null;
+				return true;
+			}
+			case "eject" -> {
 				return false;
+			}
+			case "getVehicle" -> {
+				return vehicle;
+			}
+			case "setRotation" -> {
+				place.setYaw((float) args[0]);
+				place.setPitch((float) args[1]);
+				return null;
 			}
 			case "setFallDistance", "setVelocity" -> {
 				return null;

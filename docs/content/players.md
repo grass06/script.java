@@ -127,6 +127,28 @@ playerCommand("rest", (player, args) -> steps(player, () -> {
 
 One step to the side is fine, more than that isn't. What players read there is in [`texts.yml`](start.md#your-own-language).
 
+## sitting
+
+<!-- search: sit chair stairs slab seat bench sofa couch furniture ride down stand up relax -->
+
+`sit` lets a player sit on a block. On stairs and on [a chair of your own](blocks.md#blocks-with-3d-models) they look to the front. They get up with the key for sneaking, and are back where they stood before.
+
+```java
+// A click on stairs, with nothing in the hand
+on(PlayerInteractEvent.class, event -> {
+	if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND || event.hasItem()) return;
+	Block block = event.getClickedBlock();
+	if (Tag.STAIRS.isTagged(block.getType())) sit(event.getPlayer(), block);
+});
+
+// On the ground, right where they are
+playerCommand("sitdown", (player, args) -> sit(player));
+```
+
+There's only room for one player on a block. When the seat should be higher or lower, say how far it is above the bottom of the block: `sit(player, block, 0.3)`.
+
+`player.leaveVehicle()` lets them get up. [`scripts/Sit.java`](scripts.md#sitjava) also has slabs in it, and a `/sit` command.
+
 ## cutscene
 
 <!-- search: camera view fly path film movie intro cinematic trailer spectator spectate look around show places tour animation -->

@@ -2,6 +2,7 @@ package dev.scriptjava;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -78,6 +79,10 @@ final class FakeEntity implements InvocationHandler {
 			case "remove" -> {
 				there = false;
 				return null;
+			}
+			case "addPassenger" -> {
+				((FakeSender) Proxy.getInvocationHandler(args[0])).vehicle = entity;
+				return true;
 			}
 			case "teleport" -> {
 				place = ((Location) args[0]).clone();

@@ -374,7 +374,9 @@ terrain()
 
 `"ruin"` are the blocks that you saved with [`area.save("ruin")`](#blocks-in-an-area), up to 48 blocks wide. Every one of them is turned around randomly, and the lowest layer goes into the ground, so save it with its floor.
 
-`ore(Material.EMERALD_ORE, 4, 6)` puts 6 blocks of ore at 4 places of each chunk, into the lowest layer of the ground.
+`ore(Material.EMERALD_ORE, 4, 6)` puts 6 blocks of ore at 4 places of each chunk, into the lowest layer of the ground. With two more numbers it's only between these heights: `ore(Material.EMERALD_ORE, 4, 6, -60, 16)`.
+
+In all of these, a block can also be [one of your own](blocks.md#worlds-made-of-them).
 
 In the code, all numbers count from the spot: `0 0 0` is the block on the ground, `0 -1 0` is the ground, and `1 0 0` is one to the east. It can be up to 16 blocks away.
 
@@ -404,6 +406,34 @@ terrain()
 ```
 
 `spot.region()` has everything that Paper can do with a new part of a world. There the numbers are the ones in the world, so `spot.x()`, `spot.y()` and `spot.z()` tell you where the spot is.
+
+## more in normal worlds
+
+<!-- search: addto add ore vein custom structure ruin building survival overworld nether end generate new chunks world generation populator existing tree -->
+
+`addTo` puts ore and what's scattered into a world that's there already. The rest of that world stays the way Minecraft makes it.
+
+```java
+terrain()
+		.ore(Material.RAW_GOLD_BLOCK, 0.5, 6, -60, 0)
+		.scatter(0.02, "ruin")
+		.addTo(world("world"));
+
+// With a biome, that's only where this one is
+terrain()
+		.biome(Biome.DESERT)
+		.scatter(0.2, spot -> {
+			spot.set(0, 0, 0, Material.DECORATED_POT);
+			spot.spawn(Husk.class);
+		})
+		.addTo(world("world"));
+
+terrain().ore(Material.ANCIENT_DEBRIS, 1, 2).addTo(world("world_nether"));
+```
+
+Ore takes the place of stone, or of what's like stone in the nether and in the end. Things stand on the ground, between the trees and not in water.
+
+Only new parts of the world get this, so places where someone has been already stay the same. To see it, fly somewhere far away. When the script is gone, new parts are like before again.
 
 ## your own biome
 

@@ -41,12 +41,13 @@ class PackFolderTest {
 	Path home;
 	private Path folder;
 	private final List<String> logged = new ArrayList<>();
+	private final List<BlockKinds.Known> blocks = new ArrayList<>();
 	private PackFolder pack;
 
 	@BeforeEach
 	void setUp() throws IOException {
 		folder = Files.createDirectory(home.resolve("pack"));
-		pack = new PackFolder(folder, logged::add);
+		pack = new PackFolder(folder, logged::add, () -> blocks);
 	}
 
 	/** @param visible how many columns aren't empty */
@@ -234,6 +235,150 @@ class PackFolderTest {
 		assertFalse(files().containsKey("other/readme.json"));
 		assertTrue(files().containsKey(OURS + "items/model/other/readme.json"));
 		assertEquals("\"Mine\"", json("pack.mcmeta").getAsJsonObject("pack").get("description").toString());
+	}
+
+	private static final String KIND = "down=true,east=false,north=false,south=false,up=false,west=";
+
+	private void block(String name, BlockKinds.Look look, String... kinds) {
+		blocks.add(new BlockKinds.Known(name, List.of(kinds), look));
+	}
+
+	private JsonObject variants(String block) throws IOException {
+		return json("assets/minecraft/blockstates/" + block + ".json").getAsJsonObject("variants");
+	}
+
+	@Test
+	void ownBlocksHaveTheirOwnLook() throws IOException {
+		picture("Ruby Ore.png", 16, 16);
+		block("ruby_ore", new BlockKinds.Look("Ruby Ore.png", null, null, null), "minecraft:red_mushroom_block[" + KIND + "false]");
+		block("moon", new BlockKinds.Look("Ruby Ore.png", null, null, null), "minecraft:red_mushroom_block[" + KIND + "true]", "minecraft:mushroom_stem[" + KIND + "true]");
+		assertTrue(pack.read());
+		assertEquals("The resource pack for players is ready: 1 file, 2 blocks, 4 KB.", logged.getLast());
+		assertEquals("{\"" + KIND + "false\":{\"model\":\"script.java:block/ruby_ore\"},\"" + KIND + "true\":{\"model\":\"script.java:block/moon\"}}",
+				variants("red_mushroom_block").toString());
+		assertEquals("{\"" + KIND + "true\":{\"model\":\"script.java:block/moon\"}}", variants("mushroom_stem").toString());
+		assertFalse(files().containsKey("assets/minecraft/blockstates/brown_mushroom_block.json"));
+		assertEquals("{\"parent\":\"minecraft:block/cube_all\",\"textures\":{\"all\":\"script.java:block/ruby_ore\"}}",
+				json(OURS + "models/block/ruby_ore.json").toString());
+		// Blocks and items don't share their pictures.
+		assertArrayEquals(Files.readAllBytes(folder.resolve("Ruby Ore.png")), files().get(OURS + "textures/block/ruby_ore.png"));
+		assertEquals("\"script.java:block/ruby_ore\"", json(OURS + "items/block/ruby_ore.json").getAsJsonObject("model").get("model").toString());
+	}
+
+	@Test
+	void ownBlocksHaveSides() throws IOException {
+		for (String name : List.of("side", "top", "bottom", "front")) picture(name + ".png", 16, 16);
+		block("crate", new BlockKinds.Look("side.png", "top.png", null, null), "minecraft:red_mushroom_block[" + KIND + "false]");
+		block("grass", new BlockKinds.Look("side.png", "top.png", "bottom.png", null), "minecraft:red_mushroom_block[" + KIND + "true]");
+		block("sand", new BlockKinds.Look("side.png", null, "bottom.png", null), "minecraft:brown_mushroom_block[" + KIND + "true]");
+		block("oven", new BlockKinds.Look("side.png", "top.png", null, "front.png"), "minecraft:mushroom_stem[a]", "minecraft:mushroom_stem[b]",
+				"minecraft:mushroom_stem[c]", "minecraft:mushroom_stem[d]");
+		pack.read();
+		assertEquals("{\"parent\":\"minecraft:block/cube_bottom_top\",\"textures\":{\"side\":\"script.java:block/side\",\"top\":\"script.java:block/top\","
+				+ "\"bottom\":\"script.java:block/top\"}}", json(OURS + "models/block/crate.json").toString());
+		assertEquals("\"script.java:block/bottom\"", json(OURS + "models/block/grass.json").getAsJsonObject("textures").get("bottom").toString());
+		assertEquals("\"script.java:block/side\"", json(OURS + "models/block/sand.json").getAsJsonObject("textures").get("top").toString());
+		assertEquals("{\"parent\":\"minecraft:block/orientable_with_bottom\",\"textures\":{\"side\":\"script.java:block/side\",\"top\":\"script.java:block/top\","
+				+ "\"bottom\":\"script.java:block/top\",\"front\":\"script.java:block/front\"}}", json(OURS + "models/block/oven.json").toString());
+		assertEquals("{\"a\":{\"model\":\"script.java:block/oven\"},\"b\":{\"model\":\"script.java:block/oven\",\"y\":90},"
+				+ "\"c\":{\"model\":\"script.java:block/oven\",\"y\":180},\"d\":{\"model\":\"script.java:block/oven\",\"y\":270}}", variants("mushroom_stem").toString());
+	}
+
+	@Test
+	void ownBlocksCanBeModels() throws IOException {
+		picture("wood/oak.png", 16, 16);
+		write("wood/chair.json", """
+				{"textures": {"0": "oak", "particle": "oak"}, "elements": [{"from": [0, 0, 0], "to": [16, 8, 16]}]}""");
+		write("wood/table.json", "{\"parent\": \"minecraft:block/slab\", \"textures\": {\"side\": \"block/oak_planks\"}}");
+		block("chair", new BlockKinds.Look("wood/chair.json", null, null, null));
+		block("table", new BlockKinds.Look("wood/table.json", null, null, null), "minecraft:mushroom_stem[a]");
+		assertTrue(pack.read());
+		assertEquals("The resource pack for players is ready: 3 files, 2 blocks, 5 KB.", logged.getLast());
+		assertEquals("{\"textures\":{\"0\":\"script.java:item/wood/oak\",\"particle\":\"script.java:item/wood/oak\"},"
+				+ "\"elements\":[{\"from\":[0,0,0],\"to\":[16,8,16]}],\"parent\":\"minecraft:block/block\"}", json(OURS + "models/block/chair.json").toString());
+		assertEquals("\"script.java:block/chair\"", json(OURS + "items/block/chair.json").getAsJsonObject("model").get("model").toString());
+		assertEquals("\"minecraft:block/slab\"", json(OURS + "models/block/table.json").get("parent").toString());
+		// It was one with pictures before, and there are still some in the world.
+		assertEquals("{\"a\":{\"model\":\"script.java:block/table\"}}", variants("mushroom_stem").toString());
+		assertFalse(files().containsKey("assets/minecraft/blockstates/red_mushroom_block.json"));
+
+		write("wood/chair.json", "[]");
+		pack.read();
+		assertTrue(logged.contains("Players can't see the block chair: wood/chair.json isn't a model. In Blockbench it's File > Export > Export Block/Item Model."), logged.toString());
+	}
+
+	/** Then there doesn't have to be a file. */
+	@Test
+	void ownBlocksCanLookLikeOnesOfTheGame() throws IOException {
+		block("old_stone", new BlockKinds.Look("minecraft:stone", "minecraft:block/oak_log_top", null, null), "minecraft:red_mushroom_block[a]");
+		assertTrue(pack.read());
+		assertEquals("The resource pack for players is ready: 1 block, 2 KB.", logged.getLast());
+		assertEquals("{\"side\":\"minecraft:block/stone\",\"top\":\"minecraft:block/oak_log_top\",\"bottom\":\"minecraft:block/oak_log_top\"}",
+				json(OURS + "models/block/old_stone.json").get("textures").toString());
+	}
+
+	/** Or all blocks of the game would look rough from far away. */
+	@Test
+	void picturesOnBlocksHaveAGoodSize() throws IOException {
+		picture("small.png", 5, 5);
+		picture("odd.png", 20, 20);
+		picture("film.png", 20, 60);
+		picture("wide.png", 1000, 600);
+		picture("good.png", 32, 64);
+		write("film.png.mcmeta", "{\"animation\": {\"frametime\": 20}}");
+		for (String name : List.of("small", "odd", "film", "wide", "good")) block(name, new BlockKinds.Look(name + ".png", null, null, null), "minecraft:mushroom_stem[" + name + "]");
+		pack.read();
+		assertEquals("16 x 16", blockPicture("small"));
+		assertEquals("32 x 32", blockPicture("odd"));
+		assertEquals("32 x 96", blockPicture("film"));
+		assertEquals("512 x 512", blockPicture("wide"));
+		assertEquals("32 x 64", blockPicture("good"));
+		assertEquals("{\"animation\":{\"frametime\":20}}", json(OURS + "textures/block/film.png.mcmeta").toString());
+		assertEquals("{\"animation\":{\"frametime\":2}}", json(OURS + "textures/block/good.png.mcmeta").toString());
+		assertFalse(files().containsKey(OURS + "textures/block/odd.png.mcmeta"));
+		BufferedImage odd = ImageIO.read(new ByteArrayInputStream(files().get(OURS + "textures/block/odd.png")));
+		assertEquals(0xffff0000, odd.getRGB(0, 0));
+		assertEquals(0, odd.getRGB(31, 0));
+	}
+
+	private String blockPicture(String name) throws IOException {
+		BufferedImage image = ImageIO.read(new ByteArrayInputStream(files().get(OURS + "textures/block/" + name + ".png")));
+		return image.getWidth() + " x " + image.getHeight();
+	}
+
+	@Test
+	void aBlockWithoutItsPictureIsLeftOut() throws IOException {
+		picture("ruby.png", 16, 16);
+		write("tada.ogg", "OggS ...");
+		block("moon", new BlockKinds.Look("moon.png", null, null, null), "minecraft:red_mushroom_block[a]");
+		block("song", new BlockKinds.Look("tada.ogg", null, null, null), "minecraft:red_mushroom_block[b]");
+		block("ruby", new BlockKinds.Look("ruby.png", null, null, null), "minecraft:red_mushroom_block[c]");
+		pack.read();
+		assertEquals(List.of("Players can't see the block moon: There's no \"moon.png\" in the folder plugins/script.java/pack. It has ruby.png, tada.ogg.",
+				"Players can't see the block song: tada.ogg isn't a picture.", "The resource pack for players is ready: 2 files, 1 block, 4 KB."), logged);
+		assertEquals("[c]", variants("red_mushroom_block").keySet().toString());
+	}
+
+	/** Someone's own pack can change mushroom blocks too, and what it says about several kinds at once can't be there next to ours. */
+	@Test
+	void ownBlocksGoIntoAWholePack() throws IOException {
+		picture("ruby.png", 16, 16);
+		block("ruby", new BlockKinds.Look("ruby.png", null, null, null), "minecraft:red_mushroom_block[" + KIND + "false]");
+		block("moon", new BlockKinds.Look("ruby.png", null, null, null), "minecraft:brown_mushroom_block[" + KIND + "false]");
+		write("assets/minecraft/blockstates/red_mushroom_block.json", """
+				{"variants": {"up=false": {"model": "a"}, "west=true,up=true": {"model": "b"},
+				"west=false,up=true,south=true,north=true,east=true,down=true": {"model": "c"}}}""");
+		write("assets/minecraft/blockstates/brown_mushroom_block.json", "{\"multipart\": [{\"apply\": {\"model\": \"d\"}}]}");
+		pack.read();
+		JsonObject red = variants("red_mushroom_block");
+		assertEquals(32 + 16 + 1, red.size());
+		assertEquals("{\"model\":\"script.java:block/ruby\"}", red.get(KIND + "false").toString());
+		assertEquals("{\"model\":\"a\"}", red.get(KIND + "true").toString());
+		assertEquals("{\"model\":\"b\"}", red.get("down=false,east=false,north=false,south=false,up=true,west=true").toString());
+		assertEquals("{\"model\":\"c\"}", red.get("down=true,east=true,north=true,south=true,up=true,west=false").toString());
+		JsonObject brown = json("assets/minecraft/blockstates/brown_mushroom_block.json");
+		assertEquals("[{\"apply\":{\"model\":\"d\"}}]", brown.get("multipart").toString());
+		assertEquals(1, brown.getAsJsonObject("variants").size());
 	}
 
 	@Test

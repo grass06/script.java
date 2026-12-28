@@ -85,6 +85,25 @@ class ItemTest extends RunningScriptTest {
 		assertEquals(List.of("right by Steve", "right by Steve", "left on null", "left on block"), heard);
 	}
 
+	/** When the code changes the block, the server thinks that the rest of the click is for what's there now. */
+	@Test
+	void aClickOnABlockRunsItOnce() throws Throwable {
+		startWithWand();
+		wand.onRightClick(who -> heard.add("wand"));
+		for (Action rest : List.of(Action.RIGHT_CLICK_AIR, Action.RIGHT_CLICK_BLOCK)) {
+			click(Action.RIGHT_CLICK_BLOCK);
+			PlayerInteractEvent used = new PlayerInteractEvent(player, rest, steve.hand, rest == Action.RIGHT_CLICK_BLOCK ? block : null, BlockFace.UP);
+			used.setUseInteractedBlock(Event.Result.DENY);
+			platform.fire(used);
+			assertSame(Event.Result.DENY, used.useItemInHand());
+		}
+		assertEquals(List.of("wand", "wand"), heard);
+		// That's another one.
+		platform.tick(4);
+		click(Action.RIGHT_CLICK_AIR);
+		assertEquals(3, heard.size());
+	}
+
 	@Test
 	void onlyThisItemAndTheseClicksCount() throws Throwable {
 		startWithWand();

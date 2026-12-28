@@ -25,6 +25,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.BlockPopulator;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.NumberConversions;
 
@@ -34,8 +35,11 @@ final class FakeWorld implements InvocationHandler {
 
 	final Map<Object, Material> blocks = new HashMap<>();
 	final List<Entity> entities = new ArrayList<>();
+	final List<BlockPopulator> populators = new ArrayList<>();
 	/** What all blocks have, like "[facing=east]". */
 	String blockStates = "";
+	/** The text of the ones that are more than their type, by their place. */
+	private final Map<Object, String> kinds = new HashMap<>();
 	/** Everything below this height is stone. */
 	int ground = Integer.MIN_VALUE;
 	Difficulty difficulty = Difficulty.NORMAL;
@@ -83,13 +87,23 @@ final class FakeWorld implements InvocationHandler {
 			case "getLocation" -> at(x, y, z);
 			case "getChunk" -> chunk(x >> 4, z >> 4);
 			case "getType" -> type(place);
-			case "setType" -> blocks.put(place, (Material) args[0]) == null ? null : null;
-			case "getBlockData" -> proxy(BlockData.class, (_, _, _) -> "minecraft:"
-					+ type(place).name().toLowerCase(Locale.ROOT) + blockStates);
+			case "setType" -> {
+				kinds.remove(place);
+				blocks.put(place, (Material) args[0]);
+				yield null;
+			}
+			case "setBlockData" -> {
+				kinds.put(place, args[0].toString());
+				blocks.put(place, ((BlockData) args[0]).getMaterial());
+				yield null;
+			}
+			case "getBlockData" -> data(kinds.getOrDefault(place, "minecraft:" + type(place).name().toLowerCase(Locale.ROOT) + blockStates));
+			case "getBoundingBox" -> isSolid(place) ? new BoundingBox(x, y, z, x + 1, y + 1, z + 1) : new BoundingBox();
 			case "isSolid" -> isSolid(place);
 			case "isPassable" -> !isSolid(place);
 			case "isLiquid" -> type(place) == Material.WATER;
 			case "getRelative" -> {
+				if (args.length == 3) yield block(x + (int) args[0], y + (int) args[1], z + (int) args[2]);
 				BlockFace face = (BlockFace) args[0];
 				yield block(x + face.getModX(), y + face.getModY(), z + face.getModZ());
 			}
@@ -100,10 +114,22 @@ final class FakeWorld implements InvocationHandler {
 		});
 	}
 
+	/** @param text like "minecraft:ladder[facing=east]" */
+	static BlockData data(String text) {
+		return proxy(BlockData.class, (proxy, method, args) -> switch (method.getName()) {
+			case "getMaterial" -> Material.getMaterial(text.replaceFirst("minecraft:", "").replaceFirst("\\[.*", "").toUpperCase(Locale.ROOT));
+			case "clone" -> proxy;
+			case "equals" -> text.equals(String.valueOf(args[0]));
+			case "hashCode" -> text.hashCode();
+			default -> text;
+		});
+	}
+
 	private Chunk chunk(int x, int z) {
 		FakeData data = chunks.computeIfAbsent(new Place(x, 0, z), _ -> new FakeData());
 		return proxy(Chunk.class, (_, method, _) -> switch (method.getName()) {
 			case "getPersistentDataContainer" -> data.container();
+			case "getWorld" -> world;
 			default -> throw new UnsupportedOperationException(method.toString());
 		});
 	}
@@ -159,6 +185,7 @@ final class FakeWorld implements InvocationHandler {
 				yield null;
 			}
 			case "getDifficulty" -> difficulty;
+			case "getPopulators" -> populators;
 			case "isChunkLoaded" -> isLoaded.test((Integer) args[0], (Integer) args[1]);
 			case "hasCollisionsIn" -> touchesBlocks((BoundingBox) args[0]);
 			case "createEntity" -> new FakeEntity(((Class<?>) args[1]).asSubclass(Entity.class), (Location) args[0]).entity();

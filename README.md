@@ -32,8 +32,10 @@ public class Welcome extends Script {
   for forms, boss bars, trades, name tags, the look of the chat and chests to store things.
 - **Your own items, enchantments, mobs and worlds.** Make an item that does something when you click with it, a book for
   the anvil, a boss that comes back by itself after a while, or a world with your own terrain and your own sky.
-- **Your own pictures and sounds.** Put them in a folder, and use them for items, armor, menus and in the chat. Players
-  get them from your server while they join.
+- **Your own blocks.** With your picture or a 3D model, like ruby ore, a chair or a jump pad. They drop what you want, do
+  something when players click them or step on them, and can be in the ground of new worlds and of the normal one.
+- **Your own pictures and sounds.** Put them in a folder, and use them for items, blocks, armor, menus and in the chat.
+  Players get them from your server while they join.
 - **Moments that players remember.** `cutscene` lets their view fly around like in a film, `toast` shows a little window
   like for an advancement, and `melody` plays a few notes.
 - **Your own advancements.** They get their own tab next to Minecraft's, with lines, hidden ones and "57/100". Players
@@ -106,6 +108,7 @@ You need the permission `script.admin` for these. Operators have it. `/sj` works
 | `/script copy <here\|hand\|block\|area>` | Gives you the code for a place, an item, a block or an area in the game |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game |
 | `/script item <name> [player]` | Gives someone an item that a script made |
+| `/script block <name> [player]` | Gives someone a block that a script made |
 | `/script enchant <name> [level] [player]` | Puts an enchantment that a script made on what someone holds |
 | `/script mob <name> [player]` | Spawns a mob that a script made |
 | `/script advancement <name> [player]` | Gives someone an advancement that a script made, or takes it away again |

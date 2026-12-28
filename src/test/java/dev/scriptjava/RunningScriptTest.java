@@ -26,6 +26,7 @@ abstract class RunningScriptTest {
 
 	@BeforeEach
 	void setUpRuntime() {
+		platform.blocksFile = settingsFolder.resolve("blocks.yml");
 		runtime = runtime(new ScriptClassLoader(Map.of(), getClass().getClassLoader()));
 	}
 

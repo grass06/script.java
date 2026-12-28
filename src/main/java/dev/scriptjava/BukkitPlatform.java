@@ -47,6 +47,7 @@ import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -152,6 +153,7 @@ final class BukkitPlatform implements Platform {
 	private final ServerBoard serverBoard = new ServerBoard();
 	private final Websites websites = new Websites(this);
 	private final Advancements advancements = new Advancements(this, new BukkitAdvancements());
+	private final OwnBlocks blocks;
 	/** They stay for a while, because the next ones often come soon. */
 	private final Executor besideThreads = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS, new SynchronousQueue<>(),
 			BukkitPlatform::newBesideThread);
@@ -161,6 +163,7 @@ final class BukkitPlatform implements Platform {
 	BukkitPlatform(Plugin plugin) {
 		this.plugin = plugin;
 		recipes = new BukkitRecipes(plugin, this);
+		blocks = new OwnBlocks(this, new BlockKinds(folder("blocks.yml")), new BukkitBlocks());
 		listen(new Listener() {}, UnknownCommandEvent.class, EventPriority.LOW, event -> {
 			Component help = commandNames.help(event.getCommandLine().replaceFirst("^/", ""), event.getCommandSource());
 			if (help != null) event.message(help.colorIfAbsent(NamedTextColor.RED));
@@ -443,6 +446,11 @@ final class BukkitPlatform implements Platform {
 	}
 
 	@Override
+	public OwnBlocks blocks() {
+		return blocks;
+	}
+
+	@Override
 	public void showForm(Player player, Form form) {
 		BukkitForms.show(player, form);
 	}
@@ -460,6 +468,11 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public boolean isLoaded(Location place) {
 		return place.isWorldLoaded() && place.isChunkLoaded();
+	}
+
+	@Override
+	public List<Chunk> loadedChunks() {
+		return Bukkit.getWorlds().stream().flatMap(world -> Stream.of(world.getLoadedChunks())).toList();
 	}
 
 	@Override
@@ -534,7 +547,9 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public void saveBlocks(String name, Location corner, int sizeX, int sizeY, int sizeZ) {
 		Structure blocks = Bukkit.getStructureManager().createStructure();
-		blocks.fill(corner, new BlockVector(sizeX, sizeY, sizeZ), false);
+		BlockVector size = new BlockVector(sizeX, sizeY, sizeZ);
+		blocks.fill(corner, size, false);
+		blocks().models.save(blocks.getPersistentDataContainer(), corner, size);
 		Path file = blocksFile(name);
 		try {
 			Files.createDirectories(file.getParent());
@@ -547,13 +562,15 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public BlockVector restoreBlocks(String name, Location corner) {
 		Structure blocks = savedBlocks(name);
+		blocks().models.forget(corner, blocks.getSize());
 		blocks.place(corner, false, StructureRotation.NONE, Mirror.NONE, 0, 1, new Random());
+		blocks().models.restore(blocks.getPersistentDataContainer(), corner);
 		return blocks.getSize();
 	}
 
 	@Override
 	public ThingCallback<Spot> building(String name) {
-		return new Building(name, savedBlocks(name))::place;
+		return new Building(name, savedBlocks(name), blocks())::place;
 	}
 
 	private Structure savedBlocks(String name) {

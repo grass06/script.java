@@ -70,13 +70,22 @@ final class CopyCommand {
 		offer(player, codes);
 	}
 
-	private static void hand(Player player) {
+	private void hand(Player player) {
 		ItemStack item = player.getInventory().getItemInMainHand();
-		if (item.isEmpty()) send(player, NamedTextColor.RED, "You don't have anything in your hand.");
-		else offer(player, Map.of(code(item), "what you hold"));
+		if (item.isEmpty()) {
+			send(player, NamedTextColor.RED, "You don't have anything in your hand.");
+			return;
+		}
+		ScriptItem ownItem = ScriptItem.of(item);
+		ScriptBlock ownBlock = platform.blocks().of(item);
+		Map<String, String> codes = new LinkedHashMap<>();
+		if (ownItem != null) codes.put("customItem(" + quoted(ownItem.name) + ").item()", "a new one, from its script");
+		if (ownBlock != null) codes.put("customBlock(" + quoted(ownBlock.name) + ").item()", "a new one, from its script");
+		codes.put(code(item), "what you hold");
+		offer(player, codes);
 	}
 
-	private static void block(Player player) {
+	private void block(Player player) {
 		Block block = player.getTargetBlockExact(FAR);
 		if (block == null) {
 			send(player, NamedTextColor.RED, "Look at a block first.");
@@ -84,9 +93,12 @@ final class CopyCommand {
 		}
 		Map<String, String> codes = new LinkedHashMap<>();
 		codes.put(world(block.getWorld().getName()) + ".getBlockAt(" + place(block) + ")", "the block");
-		codes.put("Material." + block.getType(), "its type");
+		ScriptBlock own = platform.blocks().at(block);
+		// The type of those is a mushroom block, and nobody wants to have that one.
+		if (own == null) codes.put("Material." + block.getType(), "its type");
+		else codes.put("customBlock(" + quoted(own.name) + ")", "what it is, from its script");
 		String data = block.getBlockData().getAsString();
-		if (data.contains("[")) codes.put("Bukkit.createBlockData(" + quoted(data) + ")", "its type, with how it's turned and the like");
+		if (own == null && data.contains("[")) codes.put("Bukkit.createBlockData(" + quoted(data) + ")", "its type, with how it's turned and the like");
 		offer(player, codes);
 	}
 

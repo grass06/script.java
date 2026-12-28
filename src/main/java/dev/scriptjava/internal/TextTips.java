@@ -28,7 +28,7 @@ final class TextTips {
 	private static final List<String> GAME = List.of("org.bukkit.", "io.papermc.paper.", "com.destroystokyo.paper.", "net.kyori.adventure.");
 	/** The ones of script.java with text that players see. */
 	private static final Set<String> OURS = Set.of("send", "broadcast", "actionBar", "title", "toast", "book", "text", "item", "head", "menu", "button", "storage",
-			"askForItems", "trades", "customAdvancement", "customEnchant", "customMob", "ask", "confirm", "form", "line", "longText", "checkbox", "choice", "slider", "hologram", "lines",
+			"askForItems", "trades", "customAdvancement", "customBlock", "customEnchant", "customMob", "ask", "confirm", "form", "line", "longText", "checkbox", "choice", "slider", "hologram", "lines",
 			"npc", "sidebar", "bossBar", "tabList", "nameTag", "game", "onlyFor", "smallCaps");
 	/** The ones of script.java with code that gives such a text. */
 	private static final Set<String> FROM_CODE = Set.of("chatFormat", "placeholder");

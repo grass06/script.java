@@ -33,6 +33,7 @@ import java.util.logging.Level;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -265,6 +266,7 @@ final class FakePlatform implements Platform {
 	final List<FakeEntity> spawned = new ArrayList<>();
 	/** Whether the world is loaded where something spawns. */
 	boolean isLoaded = true;
+	final List<Chunk> loadedChunks = new ArrayList<>();
 	/** Boxes of blocks that were saved, like "arena 1 2 3 4x5x6". */
 	final List<String> savedBlocks = new ArrayList<>();
 	/** What players have on their screens. */
@@ -273,6 +275,10 @@ final class FakePlatform implements Platform {
 	private final Websites websites = new Websites(this);
 	final FakeAdvancements games = new FakeAdvancements();
 	private final Advancements advancements = new Advancements(this, games);
+	/** Where the blocks of scripts are written down. This folder isn't there, so set it in a test that makes some. */
+	Path blocksFile = Path.of("nowhere", "blocks.yml");
+	final FakeBlocks blocks = new FakeBlocks(this);
+	private OwnBlocks ownBlocks;
 	int refreshes;
 	/** When set, async work waits for {@link #finishAsync}. */
 	boolean deferAsync;
@@ -579,6 +585,23 @@ final class FakePlatform implements Platform {
 	}
 
 	@Override
+	public OwnBlocks blocks() {
+		if (ownBlocks == null) restartBlocks();
+		return ownBlocks;
+	}
+
+	/** Like when the server restarts: nothing listens any more, and they only know what's in their file. */
+	void restartBlocks() {
+		if (ownBlocks != null) {
+			listeners.clear();
+			tasks.clear();
+		}
+		ownBlocks = new OwnBlocks(this, new BlockKinds(blocksFile), blocks);
+		ownBlocks.read();
+		OwnBlocks.current = ownBlocks;
+	}
+
+	@Override
 	public void showForm(Player player, Form form) {
 		forms.put(player, form);
 	}
@@ -597,6 +620,11 @@ final class FakePlatform implements Platform {
 	@Override
 	public boolean isLoaded(Location place) {
 		return isLoaded;
+	}
+
+	@Override
+	public List<Chunk> loadedChunks() {
+		return loadedChunks;
 	}
 
 	@Override

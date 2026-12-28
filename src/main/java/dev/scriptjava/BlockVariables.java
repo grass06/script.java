@@ -59,6 +59,11 @@ final class BlockVariables implements Listener {
 		else chunk.set(key(block), PersistentDataType.STRING, data);
 	}
 
+	/** For a block that goes away without any of the events below. */
+	static void forget(Block block) {
+		if (data(block) != null) setData(block, null);
+	}
+
 	private static boolean isOf(Block block, String data) {
 		return data.startsWith(block.getType() + "\n");
 	}
@@ -66,7 +71,7 @@ final class BlockVariables implements Listener {
 	/** Before the code of scripts, which may give the new block variables. */
 	@EventHandler(priority = EventPriority.LOWEST)
 	public void onPlace(BlockPlaceEvent event) {
-		if (data(event.getBlock()) != null) setData(event.getBlock(), null);
+		forget(event.getBlock());
 	}
 
 	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

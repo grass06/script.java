@@ -241,6 +241,19 @@ class EnchantTest extends RunningScriptTest {
 		return event;
 	}
 
+	/** It has two halves, and the server can think that the second one is for another block. */
+	@Test
+	void aClickOnABlockRunsItOnce() {
+		fire.add(sword, 2);
+		fire.onRightClick((who, level) -> heard.add(who.getName() + " " + level));
+		for (PlayerInteractEvent.Result forBlock : List.of(PlayerInteractEvent.Result.ALLOW, PlayerInteractEvent.Result.DENY)) {
+			PlayerInteractEvent event = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, sword, null, BlockFace.UP, EquipmentSlot.HAND);
+			event.setUseInteractedBlock(forBlock);
+			platform.fire(event);
+		}
+		assertEquals(List.of("Steve 2"), heard);
+	}
+
 	/** The item still does what it always does. */
 	@Test
 	void rightClicksRunCode() {

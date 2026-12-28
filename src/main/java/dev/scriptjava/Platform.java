@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -143,6 +144,9 @@ interface Platform {
 	/** The advancements of all scripts. */
 	Advancements advancements();
 
+	/** The blocks of all scripts. */
+	OwnBlocks blocks();
+
 	void showForm(Player player, Form form);
 
 	void showCode(Player player, CodeWindow window);
@@ -152,6 +156,9 @@ interface Platform {
 
 	/** Whether that part of the world is loaded now. */
 	boolean isLoaded(Location place);
+
+	/** All parts of all worlds that are loaded now. */
+	List<Chunk> loadedChunks();
 
 	/** @param prepare changes it before anyone sees it */
 	<E extends Entity> E spawn(Location place, Class<E> type, Consumer<? super E> prepare);

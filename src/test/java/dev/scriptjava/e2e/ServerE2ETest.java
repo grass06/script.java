@@ -38,6 +38,8 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterAll;
@@ -3614,6 +3616,681 @@ class ServerE2ETest {
 		reloadAll();
 	}
 
+	/** For players they're like real ones, and those are right there to compare. */
+	@Test
+	@Order(125)
+	void scriptsHaveTheirOwnBlocks() throws Exception {
+		loadRobot();
+		load("Rocks", """
+				public class Rocks extends Script {
+					private final World world = world("world");
+					private final Block spot = world.getBlockAt(162, -62, 160);
+					private final Map<Material, ScriptBlock> likes = new LinkedHashMap<>();
+					private ScriptBlock ruby;
+					private ScriptBlock vault;
+					private ScriptBlock oven;
+					private int broken;
+
+					@Override
+					public void load() {
+						ruby = customBlock("e2eruby", "minecraft:redstone_block", "<red>Ruby ore").like(Material.DIAMOND_ORE)
+								.drops(item(Material.DIAMOND, "<red>Gem")).xp(5)
+								.onPlace((player, block) -> log("placed at " + where(block)));
+						vault = customBlock("e2evault", "minecraft:iron_block").like(Material.OBSIDIAN);
+						oven = customBlock("e2eoven", "minecraft:furnace_side").top("minecraft:furnace_top").front("minecraft:furnace_front")
+								.onClick((player, block, event) -> {
+									log("clicked at " + where(block) + " with " + event.getHand());
+									block.setType(Material.AIR);
+								})
+								.onStep((player, block) -> log("stepped on " + where(block)));
+						for (Material like : List.of(Material.DIAMOND_ORE, Material.OAK_PLANKS, Material.SAND, Material.SLIME_BLOCK, Material.STONE,
+								Material.COBWEB, Material.WHITE_WOOL, Material.BEDROCK)) {
+							likes.put(like, customBlock("e2e" + like, "minecraft:stone").like(like));
+						}
+						on(BlockBreakEvent.class, event -> broken = Bukkit.getCurrentTick());
+						playerCommand("e2erocks <do>", (player, args) -> {
+							switch (args[0]) {
+								case "ruby", "oven" -> {
+									for (EquipmentSlot hand : List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+										player.getInventory().setItem(hand, customBlock("e2e" + args[0]).item(5));
+									}
+								}
+								case "look" -> log(IntStream.range(160, 165).mapToObj(x -> name(world.getBlockAt(x, -63, 160))).toList() + " "
+										+ name(world.getBlockAt(162, -62, 160)) + ", " + player.getInventory().getItemInMainHand().getAmount() + " "
+										+ player.getInventory().getItemInOffHand().getAmount());
+								case "front" -> log(world.getBlockAt(162, -63, 160).getBlockData().equals(oven.data(BlockFace.WEST)));
+								case "dig" -> steps(this::compare);
+								case "drops" -> steps(() -> drops(player));
+								case "explode" -> steps(this::explode);
+								case "push" -> steps(this::push);
+								case "world" -> makeWorld();
+								case "pick" -> {
+									player.getInventory().clear();
+									if (player.getGameMode() == GameMode.SURVIVAL) player.getInventory().setItem(20, ruby.item(7));
+									ruby.place(spot);
+								}
+								case "hand" -> log(ruby.is(player.getInventory().getItemInMainHand()) + " " + player.getInventory().getItemInMainHand().getAmount());
+								case "build" -> build();
+								case "count" -> count();
+								case "clear" -> area(world, 155, -63, 155, 185, -50, 165).fill(Material.AIR);
+							}
+						});
+					}
+
+					private static String where(Block block) {
+						return block.getX() + " " + block.getY() + " " + block.getZ();
+					}
+
+					private static String name(Block block) {
+						ScriptBlock own = customBlock(block);
+						return own == null ? block.getType().toString() : own.is(block) ? plain(own.item().effectiveName()) : "?";
+					}
+
+					/** How many ticks it takes Steve to break the block, or -1 when it takes too long. */
+					private int dig(String tool) {
+						player("Steve").getInventory().setItemInMainHand(tool.equals("hand") ? null : item(tool));
+						broken = 0;
+						int start = Bukkit.getCurrentTick() + 1;
+						later(1, () -> console("robot Steve block left 162 -62 160 west"));
+						pauseUntil(() -> broken > 0 || Bukkit.getCurrentTick() > start + 100);
+						return broken == 0 ? -1 : broken - start;
+					}
+
+					private void compare() {
+						List<String> all = new ArrayList<>();
+						// Sand would fall down.
+						spot.getRelative(BlockFace.DOWN).setType(Material.STONE);
+						for (String line : List.of("DIAMOND_ORE iron_pickaxe", "DIAMOND_ORE golden_pickaxe", "DIAMOND_ORE diamond_pickaxe[enchantments={efficiency:5}]",
+								"OAK_PLANKS hand", "OAK_PLANKS diamond_axe", "SAND hand", "SLIME_BLOCK hand", "STONE wooden_pickaxe", "COBWEB shears",
+								"COBWEB iron_sword", "WHITE_WOOL shears", "BEDROCK diamond_pickaxe")) {
+							String[] words = line.split(" ");
+							spot.setType(Material.valueOf(words[0]));
+							int real = dig(words[1]);
+							likes.get(Material.valueOf(words[0])).place(spot);
+							int own = dig(words[1]);
+							// Paper doesn't count ticks for this, but looks at the clock. So each of them can be one off.
+							if (Math.abs(real - own) > 2) log("different: " + line + " takes " + real + " and " + own);
+							all.add(own + "");
+						}
+						spot.setType(Material.AIR);
+						lying();
+						log("ticks " + String.join(" ", all));
+					}
+
+					private String lying() {
+						String found = world.getEntitiesByClass(Item.class).stream().map(item -> item.getItemStack().getAmount() + " " + plain(item.getItemStack().effectiveName()))
+								.sorted().toList() + " " + world.getEntitiesByClass(ExperienceOrb.class).stream().mapToInt(orb -> orb.getExperience() * orb.getCount()).sum() + " XP";
+						for (Entity each : world.getEntitiesByClasses(Item.class, ExperienceOrb.class)) each.remove();
+						return found;
+					}
+
+					private void drops(Player player) {
+						for (String tool : List.of("iron_pickaxe", "golden_pickaxe", "iron_pickaxe[enchantments={silk_touch:1,efficiency:5}]")) {
+							ruby.place(spot);
+							dig(tool);
+							log(lying());
+						}
+						Set<String> lucky = new TreeSet<>();
+						for (int i = 0; i < 40; i++) {
+							ruby.place(spot);
+							dig("iron_pickaxe[enchantments={fortune:3,efficiency:5}]");
+							lucky.add(lying());
+						}
+						log(lucky);
+						vault.place(spot);
+						dig("netherite_pickaxe[enchantments={efficiency:5}]");
+						log(lying());
+						ruby.place(spot);
+						console("setblock 162 -62 160 air destroy");
+						log(lying());
+						player.setGameMode(GameMode.CREATIVE);
+						ruby.place(spot);
+						dig("hand");
+						log(name(spot) + " " + lying());
+						player.setGameMode(GameMode.SURVIVAL);
+					}
+
+					private void explode() {
+						for (boolean isTnt : List.of(false, true)) {
+							Block soft = world.getBlockAt(180, -62, 160);
+							Block tough = world.getBlockAt(180, -62, 162);
+							Block stone = world.getBlockAt(182, -62, 160);
+							ruby.place(soft);
+							vault.place(tough);
+							stone.setType(Material.DIRT);
+							Location middle = new Location(world, 181.5, -61.5, 161.5);
+							if (isTnt) world.spawn(middle, TNTPrimed.class, tnt -> tnt.setFuseTicks(1));
+							else world.createExplosion(middle, 4);
+							pause(5);
+							log(name(soft) + " " + name(tough) + " " + name(stone) + " " + lying());
+						}
+					}
+
+					private void push() {
+						Block piston = world.getBlockAt(170, -62, 160);
+						Block power = piston.getRelative(BlockFace.WEST);
+						Block front = piston.getRelative(BlockFace.EAST);
+						Block next = front.getRelative(BlockFace.EAST);
+						for (ScriptBlock block : List.of(ruby, vault, oven)) {
+							piston.setBlockData(Bukkit.createBlockData("sticky_piston[facing=east]"));
+							block.place(front);
+							power.setType(Material.REDSTONE_BLOCK);
+							pause(5);
+							String pushed = name(front) + " " + name(next);
+							power.setType(Material.AIR);
+							pause(5);
+							log(pushed + ", " + name(front) + " " + name(next));
+						}
+					}
+
+					/** Everything in it is made of own blocks. */
+					private void makeWorld() {
+						Area hut = area(world, 0, 200, 0, 3, 202, 3);
+						hut.fill(vault);
+						hut.save("e2evaults");
+						hut.fill(Material.AIR);
+						World rocks = terrain().height((x, z) -> x < 24 ? 80 : 90)
+								.ground(likes.get(Material.SAND), likes.get(Material.STONE))
+								.top((x, y, z) -> z == 5 ? likes.get(Material.WHITE_WOOL) : null)
+								.cliffs(likes.get(Material.BEDROCK))
+								.ore(ruby, 4, 5)
+								.scatter(1, likes.get(Material.COBWEB))
+								.scatter(1, spot -> spot.set(0, 3, 0, oven))
+								.scatter(1, "e2evaults")
+								.world("e2erocks");
+						Map<String, Integer> found = new TreeMap<>();
+						for (Block block : area(rocks, 0, -64, 0, 63, 100, 63).blocks()) found.merge(name(block), 1, Integer::sum);
+						log(found);
+					}
+
+					/** With real mushroom blocks next to them, and some that are gone again. */
+					private void build() {
+						area(world, 174, -63, 157, 178, -59, 161).blocks().forEach(block -> {
+							if ((block.getX() + block.getY() + block.getZ()) % 3 == 0) block.setType(Material.RED_MUSHROOM_BLOCK);
+							else ruby.place(block);
+						});
+						area(world, 175, -62, 158, 177, -60, 160).fill(Material.AIR);
+					}
+
+					private void count() {
+						int[] found = new int[3];
+						area(world, 174, -63, 157, 178, -59, 161).blocks().forEach(block -> found[ruby.is(block) ? 0 : block.getType() == Material.RED_MUSHROOM_BLOCK ? 1 : 2]++);
+						log(Arrays.toString(found));
+					}
+				}
+				""");
+		server.waitFor("The resource pack for players is ready: 11 blocks, ");
+		assertHas(server.run("script info Rocks"), "Blocks: e2ebedrock, e2ecobweb, e2ediamond_ore, e2eoak_planks, e2eoven, e2eruby, ");
+		server.run("robot Steve join");
+		assertEquals(1, steveShown().stream().filter(shown -> shown.startsWith("pack ")).count());
+		server.run("gamemode survival Steve");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.send("script run later(15, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
+		server.run("minecraft:kill @e[type=!player]");
+
+		assertHas(server.run("script block E2EVAULT Steve"), "Steve has 64 new blocks: e2evault.");
+		server.run("robot Steve use e2erocks ruby");
+		assertEquals(List.of("placed at 162 -63 160"), loggedBy("Rocks", server.run("robot Steve block right 162 -64 160 up")));
+		assertEquals(List.of("[AIR, AIR, Ruby ore, AIR, AIR] AIR, 4 5"), rocks("look"));
+		// There's Steve.
+		assertEquals(List.of(), loggedBy("Rocks", server.run("robot Steve block right 160 -64 160 up")));
+		server.run("setblock 161 -63 161 chest");
+		assertEquals(List.of(), loggedBy("Rocks", server.run("robot Steve block right 161 -63 161 north")));
+		assertTrue(steveSees().startsWith("Chest"), steveSees());
+		server.run("robot Steve press escape");
+		server.run("robot Steve press sneak");
+		assertEquals(List.of("placed at 161 -62 161"), loggedBy("Rocks", server.run("robot Steve block right 161 -63 161 up")));
+		server.run("robot Steve press stand");
+		assertEquals(List.of("[AIR, AIR, Ruby ore, AIR, AIR] AIR, 3 5"), rocks("look"));
+		server.run("robot Steve use e2erocks clear");
+		server.run("robot Steve use e2erocks oven");
+		server.run("robot Steve block right 162 -64 160 up");
+		assertEquals(List.of("true"), rocks("front"));
+		server.run("robot Steve block right 163 -64 160 up");
+		assertEquals(List.of("[AIR, AIR, E2eoven, E2eoven, AIR] AIR, 3 5"), rocks("look"));
+		// By the time the game says that the item was used, there's another block in front of Steve.
+		assertEquals(List.of("clicked at 162 -63 160 with HAND"), loggedBy("Rocks", server.run("robot Steve block right 162 -63 160 west")));
+		assertEquals(List.of("[AIR, AIR, AIR, E2eoven, AIR] AIR, 3 5"), rocks("look"));
+		server.run("robot Steve use e2erocks clear");
+
+		server.send("robot Steve use e2erocks dig");
+		String ticks = server.waitFor("[Rocks] ticks ");
+		assertEquals(List.of(), server.allLines().stream().filter(line -> line.contains("[Rocks] different: ")).toList());
+		int[] took = Stream.of(after("ticks ", ticks).split(" ")).mapToInt(Integer::parseInt).toArray();
+		int[] wanted = {13, 23, 1, 58, 6, 13, 0, 21, 6, 6, 3, -1};
+		assertEquals(wanted.length, took.length);
+		assertTrue(IntStream.range(0, wanted.length).allMatch(i -> Math.abs(wanted[i] - took[i]) <= 2), ticks);
+		server.send("robot Steve use e2erocks drops");
+		server.waitFor("[Rocks] AIR [] 0 XP");
+		assertEquals(List.of("[1 Gem] 5 XP", "[] 0 XP", "[1 Ruby ore] 0 XP", "[[1 Gem] 5 XP, [2 Gem] 5 XP, [3 Gem] 5 XP, [4 Gem] 5 XP]", "[1 E2evault] 0 XP",
+				"[1 Gem] 0 XP", "AIR [] 0 XP"), lastOf("Rocks", 7));
+		server.send("robot Steve use e2erocks explode");
+		for (int i = 0; i < 2; i++) server.waitFor("[Rocks] AIR E2evault AIR [1 Dirt, 1 Gem] 0 XP");
+		server.send("robot Steve use e2erocks push");
+		server.waitFor("[Rocks] PISTON_HEAD Ruby ore, Ruby ore AIR");
+		server.waitFor("[Rocks] E2evault AIR, E2evault AIR");
+		server.waitFor("[Rocks] PISTON_HEAD E2eoven, E2eoven AIR");
+
+		server.send("robot Steve use e2erocks world");
+		String world = server.waitFor("[Rocks] {");
+		Map<String, Integer> found = new HashMap<>();
+		for (var count : Pattern.compile("([^ {,][^{=]*)=(\\d+)").matcher(after("[Rocks] ", world)).results().toList()) found.put(count.group(1), Integer.valueOf(count.group(2)));
+		assertEquals(Set.of("AIR", "BEDROCK", "E2ebedrock", "E2ecobweb", "E2eoven", "E2esand", "E2estone", "E2evault", "E2ewhite wool", "Ruby ore"), found.keySet());
+		assertEquals(64 * 64, found.get("BEDROCK"), world);
+		assertTrue(found.get("E2ebedrock") > 200, world);
+		assertTrue(found.get("Ruby ore") > 250 && found.get("Ruby ore") < 350, world);
+		// Some more is below the buildings that are half over the edge, and others are half inside of it.
+		int stone = 24 * 64 * 143 + 39 * 64 * 153 + 64 * 150;
+		int rocks = found.get("E2estone") + found.get("Ruby ore");
+		assertTrue(rocks > stone - 1000 && rocks < stone + 3000, world);
+		assertTrue(found.get("E2evault") > 100, world);
+		server.run("script run deleteWorld(\"e2erocks\")");
+
+		server.run("robot Steve use e2erocks pick");
+		server.run("robot Steve block middle 162 -62 160 west");
+		assertEquals(List.of("true 7"), rocks("hand"));
+		server.run("gamemode creative Steve");
+		server.run("robot Steve use e2erocks pick");
+		server.run("robot Steve block middle 162 -62 160 west");
+		assertEquals(List.of("true 1"), rocks("hand"));
+
+		server.run("robot Steve use e2erocks build");
+		List<String> built = rocks("count");
+		assertEquals(List.of("[65, 33, 27]"), built);
+		server.run("robot Steve leave");
+		assertEquals(0, server.stop());
+		server.start();
+		server.run("robot Steve join");
+		assertEquals(built, rocks("count"));
+
+		server.run("robot Steve use e2erocks clear");
+		server.run("robot Steve leave");
+		for (String name : List.of("Rocks", "Robot")) Files.delete(scripts.resolve(name + ".java"));
+		assertEquals(0, server.stop());
+		// Otherwise all other tests have a resource pack too.
+		Files.delete(scripts.resolveSibling("blocks.yml"));
+		server.start();
+	}
+
+	/** For the server it's a barrier, and what players see is an item in the same place. */
+	@Test
+	@Order(126)
+	void blocksCanBeModels() throws Exception {
+		loadRobot();
+		Path model = Files.createDirectories(scripts.resolveSibling("pack")).resolve("e2echair.json");
+		Files.writeString(model, """
+				{"textures": {"0": "minecraft:block/oak_planks"}, "elements": [{"from": [0, 0, 0], "to": [16, 8, 16],
+				"faces": {"up": {"uv": [0, 0, 16, 16], "texture": "#0"}}}]}""");
+		load("Furniture", """
+				public class Furniture extends Script {
+					private final World world = world("world");
+					private final Block spot = world.getBlockAt(162, -63, 160);
+					private final ScriptBlock brick = customBlock("e2ebrick", "minecraft:bricks");
+					private final ScriptBlock log = customBlock("e2elog", "minecraft:oak_log");
+					private final ScriptBlock stove = customBlock("e2estove", "minecraft:furnace_side").front("minecraft:furnace_front");
+					private final ScriptBlock fern = customBlock("e2efern", "e2echair.json").solid(false);
+					private ScriptBlock chair;
+
+					@Override
+					public void load() {
+						chair = customBlock("e2echair", "e2echair.json", "<gold>Chair").xp(3)
+								.onClick((player, block) -> sit(player, block))
+								.onPlace((player, block) -> log("placed " + chair.is(block)))
+								.onBreak((player, block) -> log("broken " + chair.is(block)));
+						Area room = area(world, 161, -63, 159, 163, -60, 161);
+						playerCommand("e2echair <do>", (player, args) -> {
+							switch (args[0]) {
+								case "take" -> player.getInventory().setItemInMainHand(chair.item(5));
+								case "look" -> log(look());
+								case "air" -> spot.setType(Material.AIR);
+								case "save" -> room.save("e2eroom");
+								case "restore" -> room.restore("e2eroom");
+								case "unload" -> steps(() -> {
+									// The server keeps it for some seconds when nobody is there any more.
+									pauseUntil(() -> !world.isChunkLoaded(10, 10));
+									log("unloaded");
+								});
+								case "seat" -> later(3, () -> log("seat " + (player.getVehicle() instanceof ItemDisplay seat ? place(seat) : null) + " " + place(player)));
+								case "stairs" -> sit(player, world.getBlockAt(163, -63, 163));
+								case "ground" -> sit(player);
+								case "up" -> player.leaveVehicle();
+								case "fern" -> player.getInventory().setItemInMainHand(fern.item(5));
+								case "plants" -> log(spot.getType() + " " + fern.is(spot) + " " + side(spot) + " " + look().replaceFirst(".*?] ", ""));
+								case "huts" -> steps(() -> {
+									Area hut = area(world, 0, 200, 0, 4, 200, 0);
+									fern.place(world.getBlockAt(4, 200, 0), BlockFace.EAST);
+									brick.place(world.getBlockAt(0, 200, 0));
+									log.place(world.getBlockAt(1, 200, 0));
+									stove.place(world.getBlockAt(2, 200, 0), BlockFace.EAST);
+									chair.place(world.getBlockAt(3, 200, 0), BlockFace.EAST);
+									hut.save("e2ehut");
+									hut.fill(Material.AIR);
+									World huts = terrain().height(64).scatter(1, "e2ehut").scatter(1, chair).world("e2ehuts");
+									for (int i = 0; i < 100; i++) huts.getChunkAt(i / 10, i % 10).setForceLoaded(true);
+									pause(5);
+									log("huts " + count(huts));
+								});
+							}
+						});
+					}
+
+					private String place(Entity entity) {
+						return entity.getX() + " " + Math.round(entity.getY() * 10) / 10.0 + " " + entity.getZ() + " " + Math.floorMod(Math.round(entity.getYaw()), 360);
+					}
+
+					/** Which way the huts and the chairs next to them look. */
+					private Map<String, Integer> count(World huts) {
+						Map<String, Integer> found = new TreeMap<>();
+						for (Block block : area(huts, 0, 60, 0, 159, 70, 159).blocks()) {
+							if (block.getY() == 65 && chair.is(block)) found.merge("chair " + side(block), 1, Integer::sum);
+							if (!brick.is(block)) continue;
+							String what = "broken";
+							for (BlockFace side : List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
+								Block seat = block.getRelative(side, 3);
+								Block plant = block.getRelative(side, 4);
+								if (log.is(block.getRelative(side)) && block.getRelative(side, 2).getBlockData().equals(stove.data(side))
+										&& chair.is(seat) && side(seat).equals(side.name()) && fern.is(plant) && side(plant).equals(side.name())) what = "hut " + side;
+							}
+							found.merge(what, 1, Integer::sum);
+						}
+						found.put("markers", huts.getEntitiesByClass(Marker.class).size());
+						return found;
+					}
+
+					private String side(Block block) {
+						return block.getLocation().toCenterLocation().getNearbyEntitiesByType(ItemDisplay.class, 0.1).stream()
+								.map(display -> display.getFacing().name()).collect(Collectors.joining("+"));
+					}
+
+					private String look() {
+						List<String> seen = world.getEntitiesByClass(ItemDisplay.class).stream().map(display -> display.getX() + " " + display.getY() + " " + display.getZ()
+								+ " turned " + Math.round(display.getYaw()) + " " + display.getItemStack().getItemMeta().getItemModel()).toList();
+						List<String> lying = world.getEntitiesByClass(Item.class).stream().map(item -> plain(item.getItemStack().effectiveName())).toList();
+						int xp = world.getEntitiesByClass(ExperienceOrb.class).stream().mapToInt(orb -> orb.getExperience() * orb.getCount()).sum();
+						for (Entity each : world.getEntitiesByClasses(Item.class, ExperienceOrb.class)) each.remove();
+						return spot.getType() + " " + chair.is(spot) + " " + seen + " " + lying + " " + xp;
+					}
+				}
+				""");
+		server.waitFor("The resource pack for players is ready: 1 file, 5 blocks, ");
+		server.run("robot Steve join");
+		server.run("gamemode survival Steve");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.send("script run later(15, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
+		server.run("minecraft:kill @e[type=!player]");
+
+		String there = "BARRIER true [162.5 -62.5 160.5 turned 90 script.java:block/e2echair] [] 0";
+		server.run("robot Steve use e2echair take");
+		assertEquals(List.of("placed true"), loggedBy("Furniture", server.run("robot Steve block right 162 -64 160 up")));
+		assertEquals(List.of(there), chair("look"));
+		assertEquals(List.of("broken true"), loggedBy("Furniture", server.run("robot Steve block left 162 -63 160 west")));
+		assertEquals(List.of("AIR false [] [Chair] 3"), chair("look"));
+
+		// The space next to it is free, so it's always the chair that Steve clicks on.
+		server.run("robot Steve block right 162 -64 160 up");
+		server.run("minecraft:kill @e[type=item_display]");
+		assertEquals(List.of(there), chair("look"));
+		chair("save");
+		chair("air");
+		assertEquals(List.of("AIR false [] [] 0"), chair("look"));
+		chair("restore");
+		assertEquals(List.of(there), chair("look"));
+		server.run("gamemode creative Steve");
+		assertEquals(List.of("broken true"), loggedBy("Furniture", server.run("robot Steve block left 162 -63 160 west")));
+		assertEquals(List.of("AIR false [] [] 0"), chair("look"));
+		chair("restore");
+
+		// Players walk through this one, but it stays when someone wants to build there.
+		chair("air");
+		server.run("gamemode survival Steve");
+		chair("fern");
+		server.run("robot Steve block right 162 -64 160 up");
+		assertEquals(List.of("STRUCTURE_VOID true WEST [] 0"), chair("plants"));
+		server.run("item replace entity Steve weapon.mainhand with minecraft:stone 5");
+		server.run("robot Steve block right 162 -64 160 up");
+		assertEquals(List.of("STRUCTURE_VOID true WEST [] 0"), chair("plants"));
+		chair("save");
+		server.run("setblock 162 -63 159 piston[facing=south]");
+		server.run("setblock 162 -62 159 redstone_block");
+		server.run("setblock 162 -63 161 water");
+		server.send("script run later(15, () -> log(\"flowed\"))");
+		server.waitFor("[run] flowed");
+		assertEquals(List.of("STRUCTURE_VOID true WEST [] 0"), chair("plants"));
+		server.run("fill 150 -63 150 175 -62 175 air replace water");
+		for (String place : List.of("162 -62 159", "162 -63 159")) server.run("setblock " + place + " air");
+		server.run("robot Steve block left 162 -63 160 west");
+		assertEquals(List.of("AIR false  [E2efern] 0"), chair("plants"));
+		chair("restore");
+		assertEquals(List.of("STRUCTURE_VOID true WEST [] 0"), chair("plants"));
+		chair("air");
+		server.run("robot Steve use e2echair take");
+		server.run("robot Steve block right 162 -64 160 up");
+
+		// Steve sits down on it. For the server, the feet of someone who sits are 0.6 below the seat.
+		server.run("item replace entity Steve weapon.mainhand with air");
+		server.run("robot Steve block right 162 -63 160 west");
+		assertEquals("162.5 -62.5 160.5 90 162.5 -63.1 160.5 90", seat());
+		server.run("robot Steve press sneak");
+		assertEquals("null 160.5 -63.0 160.5 90", seat());
+		server.run("robot Steve press stand");
+		server.run("robot Steve block right 162 -63 160 west");
+		server.run("tp Steve 170.5 -63 160.5");
+		assertEquals("null 170.5 -63.0 160.5 90", seat());
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.run("setblock 163 -63 163 oak_stairs[facing=south]");
+		chair("stairs");
+		assertEquals("163.5 -62.5 163.5 180 163.5 -63.1 163.5 180", seat());
+		server.run("setblock 163 -63 163 air");
+		assertEquals("null 160.5 -63.0 160.5 180", seat());
+		chair("ground");
+		assertEquals("160.5 -63.0 160.5 180 160.5 -63.6 160.5 180", seat());
+		chair("up");
+		assertEquals("null 160.5 -63.0 160.5 180", seat());
+		server.run("robot Steve block right 162 -63 160 west");
+		server.run("robot Steve leave");
+		server.run("robot Steve join");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		assertEquals("null 160.5 -63.0 160.5 270", seat());
+		assertEquals(List.of(there), chair("look"));
+
+		// Without its script, nobody can take it away by accident.
+		Path file = scripts.resolve("Furniture.java");
+		String code = Files.readString(file);
+		Files.delete(file);
+		server.run("script reload Furniture");
+		server.run("gamemode survival Steve");
+		server.run("robot Steve block left 162 -63 160 west");
+		load("Furniture", code);
+		assertEquals(List.of(there), chair("look"));
+
+		server.run("tp Steve 5000 100 5000");
+		server.send("robot Steve use e2echair unload");
+		server.waitFor("[Furniture] unloaded");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.send("script run later(15, () -> log(\"back\"))");
+		server.waitFor("[run] back");
+		assertEquals(List.of(there), chair("look"));
+
+		server.send("robot Steve use e2echair huts");
+		String huts = after("[Furniture] ", server.waitFor("[Furniture] huts "));
+		Map<String, Integer> found = new HashMap<>();
+		for (var count : Pattern.compile("([\\w ]+)=(\\d+)").matcher(huts).results().toList()) found.put(count.group(1).strip(), Integer.valueOf(count.group(2)));
+		for (String side : List.of("NORTH", "EAST", "SOUTH", "WEST")) {
+			assertTrue(found.getOrDefault("hut " + side, 0) > 8, huts);
+			assertTrue(found.getOrDefault("chair " + side, 0) > 8, huts);
+		}
+		// Some of them are in the same place as others.
+		assertTrue(found.getOrDefault("broken", 0) < 10, huts);
+		assertTrue(found.keySet().stream().allMatch(what -> what.matches("(hut|chair) [A-Z]+|broken|markers")), huts);
+		assertEquals(0, found.get("markers"), huts);
+
+		server.run("robot Steve leave");
+		assertEquals(0, server.stop());
+		server.start();
+		server.run("robot Steve join");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.send("script run later(15, () -> log(\"started\"))");
+		server.waitFor("[run] started");
+		assertEquals(List.of(there), chair("look"));
+		server.send("robot Steve use e2echair huts");
+		assertEquals(huts, after("[Furniture] ", server.waitFor("[Furniture] huts ")));
+		server.run("script run deleteWorld(\"e2ehuts\")");
+
+		chair("air");
+		server.run("robot Steve leave");
+		for (Path each : List.of(file, scripts.resolve("Robot.java"), model)) Files.delete(each);
+		assertEquals(0, server.stop());
+		Files.delete(scripts.resolveSibling("blocks.yml"));
+		server.start();
+	}
+
+	/** Where Steve sits, and where Steve is. */
+	private static String seat() {
+		server.send("robot Steve use e2echair seat");
+		return after("[Furniture] seat ", server.waitFor("[Furniture] seat "));
+	}
+
+	private static List<String> chair(String what) {
+		return loggedBy("Furniture", server.run("robot Steve use e2echair " + what));
+	}
+
+	private static List<String> rocks(String what) {
+		return loggedBy("Rocks", server.run("robot Steve use e2erocks " + what));
+	}
+
+	private static List<String> lastOf(String script, int count) {
+		List<String> all = loggedBy(script, server.allLines());
+		return all.subList(all.size() - count, all.size());
+	}
+
+	/** Ore, huts and more in worlds that the game makes itself. */
+	@Test
+	@Order(127)
+	void usualWorldsCanGetMoreThings() throws Exception {
+		String extras = """
+				public class Extras extends Script {
+					private final Set<Biome> land = Set.of(Biome.PLAINS, Biome.FOREST, Biome.BIRCH_FOREST, Biome.TAIGA, Biome.SAVANNA, Biome.DESERT, Biome.DARK_FOREST);
+					private ScriptBlock ruby;
+
+					@Override
+					public void load() {
+						ruby = customBlock("e2eextra", "minecraft:stone");
+						World wild = make("e2ewild", World.Environment.NORMAL);
+						World nether = make("e2ewildnether", World.Environment.NETHER);
+						Biome here = Biome.PLAINS;
+						int start = 1024;
+						// The first big piece of land
+						search:
+						for (; ; start += 64) {
+							here = wild.getBiome(start, 80, 0);
+							if (!land.contains(here)) continue;
+							for (int x = 0; x <= 96; x += 32) for (int z = 0; z <= 192; z += 32) if (!wild.getBiome(start + x, 80, z).equals(here)) continue search;
+							break;
+						}
+						int from = start / 16;
+						Biome found = here;
+						for (World world : List.of(wild, nether)) {
+							terrain().scatter(0.3, "e2ehut").scatter(2, Material.ENCHANTING_TABLE)
+									.ore(Material.EMERALD_BLOCK, 4, 5, 10, 40).ore(ruby, 2, 3).addTo(world);
+						}
+						terrain().biome(found).scatter(2, Material.BEACON).addTo(wild);
+						terrain().biome(Biome.THE_VOID).scatter(5, Material.SPONGE).addTo(wild);
+
+						command("e2eextras", "<world> <part:number>", (sender, args) -> count(world(args.text("world")), found, from, args.number("part")));
+						log("found " + found.getKey().getKey() + " at " + start + ", " + wild.getPopulators().size() + " " + nether.getPopulators().size());
+					}
+
+					/** They're always the same, because in some there's only a sea of lava. */
+					private static World make(String name, World.Environment like) {
+						return new WorldCreator(name).environment(like).seed(1).createWorld();
+					}
+
+					private void count(World world, Biome biome, int from, int part) {
+						Map<String, Integer> found = new TreeMap<>();
+						Set<Material> below = new TreeSet<>();
+						int least = 1000;
+						int most = -1000;
+						int lowest = 1000;
+						int highest = -1000;
+						for (int i = 0; i < 36; i++) {
+							Chunk chunk = world.getChunkAt(from + i % 6, part * 6 + i / 6);
+							for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) for (int y = world.getMinHeight(); y < world.getMaxHeight(); y++) {
+								Block block = chunk.getBlock(x, y, z);
+								Material type = block.getType();
+								switch (type) {
+									case EMERALD_BLOCK -> {
+										least = Math.min(least, y);
+										most = Math.max(most, y);
+									}
+									case ENCHANTING_TABLE -> {
+										below.add(block.getRelative(BlockFace.DOWN).getType());
+										if (block.getRelative(BlockFace.UP).isLiquid()) found.merge("under water", 1, Integer::sum);
+										lowest = Math.min(lowest, y);
+										highest = Math.max(highest, y);
+									}
+									case BEACON -> {
+										if (!block.getBiome().equals(biome)) found.merge("wrong biome", 1, Integer::sum);
+									}
+									// Nobody needs these in the void.
+									case SPONGE, OAK_PLANKS -> {}
+									default -> {
+										if (ruby.is(block)) found.merge("ruby", 1, Integer::sum);
+										continue;
+									}
+								}
+								found.merge(type.name().toLowerCase(), 1, Integer::sum);
+							}
+						}
+						log(world.getName() + " " + found + ", ore from " + least + " to " + most + ", tables from " + lowest + " to " + highest + " on " + below);
+					}
+				}
+				""";
+		String hut = "area(world(\"world\"), 0, 200, 0, 4, 203, 4)";
+		assertEquals("true", valueOf(hut + ".fill(Material.OAK_PLANKS); area(world(\"world\"), 1, 201, 1, 3, 202, 3).fill(Material.AIR); " + hut + ".save(\"e2ehut\"); "
+				+ hut + ".fill(Material.AIR); true"));
+		script("Extras", extras);
+		int start = 0;
+		// With a reload there are as many as before.
+		for (int part = 0; part < 2; part++) {
+			server.send("script reload Extras");
+			String ready = after("[Extras] ", server.waitFor("[Extras] found "));
+			Matcher found = Pattern.compile("found \\w+ at (\\d+), 1 1").matcher(ready);
+			assertTrue(found.matches(), ready);
+			start = Integer.parseInt(found.group(1));
+			for (String world : List.of("e2ewild", "e2ewildnether")) {
+				server.send("e2eextras " + world + " " + part);
+				String text = after("[Extras] ", server.waitFor("[Extras] " + world + " "));
+				Map<String, Integer> counts = new HashMap<>();
+				for (var count : Pattern.compile("(\\w+)=(\\d+)").matcher(text).results().toList()) counts.put(count.group(1), Integer.valueOf(count.group(2)));
+				Set<String> kinds = Set.of("emerald_block", "ruby", "enchanting_table", "oak_planks");
+				assertEquals(world.equals("e2ewild") ? Stream.concat(kinds.stream(), Stream.of("beacon")).collect(Collectors.toSet()) : kinds, counts.keySet(), text);
+				// 4 times 5 and 2 times 3 in 36 chunks
+				assertTrue(counts.get("emerald_block") > 600 && counts.get("emerald_block") < 790, text);
+				assertTrue(counts.get("ruby") > 170 && counts.get("ruby") < 260, text);
+				assertTrue(counts.get("enchanting_table") > 45 && counts.get("enchanting_table") <= 72, text);
+				if (world.equals("e2ewild")) assertTrue(counts.get("beacon") > 45 && counts.get("beacon") <= 72, text);
+				Matcher heights = Pattern.compile(".*, ore from (\\d+) to (\\d+), tables from (\\d+) to (\\d+) on \\[(.*)]").matcher(text);
+				assertTrue(heights.matches(), text);
+				assertEquals("10", heights.group(1), text);
+				assertTrue(Integer.parseInt(heights.group(2)) <= 40, text);
+				// The nether has ground below ground.
+				if (world.equals("e2ewildnether")) assertTrue(Integer.parseInt(heights.group(4)) - Integer.parseInt(heights.group(3)) > 25, text);
+				assertFalse(Pattern.compile("LEAVES|LOG|PLANKS|WART").matcher(heights.group(5)).find(), text);
+			}
+		}
+
+		Files.delete(scripts.resolve("Extras.java"));
+		server.run("script reload Extras");
+		assertEquals("0", valueOf("area(world(\"e2ewild\"), " + start + ", -60, 300, " + (start + 47) + ", 120, 347).blocks().stream().filter(block -> "
+				+ "List.of(Material.EMERALD_BLOCK, Material.ENCHANTING_TABLE, Material.BEACON).contains(block.getType())).count()"));
+		for (String world : List.of("e2ewild", "e2ewildnether")) server.run("script run deleteWorld(\"" + world + "\")");
+		assertEquals(0, server.stop());
+		Files.delete(scripts.resolveSibling("blocks.yml"));
+		server.start();
+	}
+
 	@Test
 	@Order(123)
 	void browsersOpenPagesOfScripts() throws Exception {
@@ -4608,10 +5285,11 @@ class ServerE2ETest {
 		// The last one is what the command for hanging up pictures gets below.
 		for (String file : List.of("logo.png", "sale.png", "text")) picture(file, 0xff0000, 0x007c00);
 		Path pack = scripts.resolveSibling("pack");
-		for (String file : List.of("ruby", "fireblade", "coin", "logo", "shop", "crown", "suit")) image(pack.resolve(file + ".png"), 16, 16);
+		for (String file : List.of("ruby", "fireblade", "coin", "logo", "shop", "crown", "suit", "ruby_block", "ruby_ore", "crate", "crate_top", "oven", "oven_top", "oven_front",
+				"safe", "trampoline", "flag", "lamp", "mars_dust", "mars_rock")) image(pack.resolve(file + ".png"), 16, 16);
 		image(pack.resolve("suit_worn.png"), 64, 32);
 		for (String file : List.of("tada", "horn")) Files.writeString(pack.resolve(file + ".ogg"), "OggS ...");
-		for (String file : List.of("lantern", "dragon")) Files.writeString(pack.resolve(file + ".json"), "{\"elements\": []}");
+		for (String file : List.of("lantern", "dragon", "chair", "fern", "mars_plant")) Files.writeString(pack.resolve(file + ".json"), "{\"elements\": []}");
 		Files.createDirectory(scripts.resolve("examples"));
 		Map<String, String> examples = Examples.all();
 		// One uses LuckPerms, which isn't on this server, and the biome of the other one needs a restart.
