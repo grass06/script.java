@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.scriptjava.ScriptStatus.State;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -15,9 +16,11 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
+import javax.imageio.ImageIO;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ScriptManagerTest extends ScriptFolderTest {
@@ -193,6 +196,40 @@ class ScriptManagerTest extends ScriptFolderTest {
 		assertEquals(List.of(), platform.listeners);
 		assertFalse(manager.isLoaded("Gone"));
 		assertMessage("Reloaded 2 scripts in \\d+ ms\\. 1 failed: Broken\\.");
+	}
+
+	/** Blocks.java comes first, and Ores.java still has it then. */
+	@Test
+	void aBlockCanMoveToAnotherScript() throws IOException {
+		write("Ores.java", script("Ores", "customBlock(\"ruby_ore\", \"ruby.png\");"));
+		write("Blocks.java", says("Blocks", "nothing yet"));
+		platform.blocksFile = settingsFolder.resolve("blocks.yml");
+		withPicture("ruby.png");
+		manager.loadAll();
+		assertTrue(manager.isLoaded("Ores"), platform.logged().toString());
+		write("Ores.java", says("Ores", "it moved"));
+		write("Blocks.java", script("Blocks", "customBlock(\"ruby_ore\", \"ruby.png\");"));
+		manager.reloadAll(steve.sender());
+		assertMessage("Reloaded 2 scripts in \\d+ ms\\.");
+		assertEquals(List.of("ruby_ore"), platform.blocks().all.names());
+
+		// Now both want it, and nobody lets it go
+		write("Ores.java", script("Ores", "customBlock(\"ruby_ore\", \"ruby.png\");"));
+		manager.reloadAll(steve.sender());
+		assertMessage("Reloaded 1 script in \\d+ ms\\. 1 failed: Ores\\.");
+		assertTrue(platform.logged().toString().contains("Blocks.java already has a block with the name 'ruby_ore'."), platform.logged().toString());
+		manager.unloadAll();
+	}
+
+	private void withPicture(String name) throws IOException {
+		ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), "png", settingsFolder.resolve(name).toFile());
+		PackFolder.current = new PackFolder(settingsFolder, _ -> {});
+		PackFolder.current.read();
+	}
+
+	@AfterEach
+	void forgetPictures() {
+		PackFolder.current = null;
 	}
 
 	@Test

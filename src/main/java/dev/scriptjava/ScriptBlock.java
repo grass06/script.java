@@ -1,8 +1,10 @@
 package dev.scriptjava;
 
 import dev.scriptjava.BlockKinds.Look;
+import dev.scriptjava.PlacedBlocks.Clock;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -25,8 +27,11 @@ import org.bukkit.inventory.ItemStack;
 public final class ScriptBlock {
 	/** What it's like when nobody says anything. Players always hear wood when they walk on it. */
 	private static final Material USUAL = Material.OAK_PLANKS;
-	/** Nobody can place or eat this one, no villager wants it, and it has no other use that would be in the way. */
-	private static final Material ITEM = Material.POPPED_CHORUS_FRUIT;
+	/** Nobody can place or eat this one, and no villager wants it. It's in no recipe, because the game shows those to who gets one. */
+	private static final Material ITEM = Material.TRIAL_KEY;
+	private static final int MOST_LIGHT = 15;
+	/** So often it looks whether its light is still there. */
+	private static final int SHINE_TICKS = 20;
 
 	final ScriptRuntime script;
 	final String name;
@@ -46,6 +51,10 @@ public final class ScriptBlock {
 	List<ItemStack> drops;
 	int leastXp;
 	int mostXp;
+	/** From 1 to 15, and 0 for none. */
+	int light;
+	/** What it does by itself. */
+	final List<Clock> clocks = new CopyOnWriteArrayList<>();
 
 	/** Null for what it doesn't do. */
 	PlayerTwoThingsCallback<Block, PlayerInteractEvent> click;
@@ -95,17 +104,33 @@ public final class ScriptBlock {
 
 	/** Another picture for the top, and for the bottom too when you don't say that one: {@code top("log_top.png")}. */
 	public ScriptBlock top(String picture) {
-		return look(new Look(look.side(), checked(picture), look.bottom(), look.front()));
+		return look(new Look(look.side(), checked(picture), look.bottom(), look.front(), look.isTurned()));
 	}
 
 	/** Another picture for the bottom. */
 	public ScriptBlock bottom(String picture) {
-		return look(new Look(look.side(), look.top(), checked(picture), look.front()));
+		return look(new Look(look.side(), look.top(), checked(picture), look.front(), look.isTurned()));
 	}
 
 	/** Another picture for the front, like a furnace has one. Who places it sees that side. */
 	public ScriptBlock front(String picture) {
-		return look(new Look(look.side(), look.top(), look.bottom(), checked(picture)));
+		Look now = new Look(look.side(), look.top(), look.bottom(), checked(picture), look.isTurned());
+		return look(checked(now));
+	}
+
+	/**
+	 * Turns the picture of each one in the world another way, like Minecraft does it with grass. So a big ground of them doesn't
+	 * look like tiles.
+	 */
+	public ScriptBlock turned() {
+		return look(checked(new Look(look.side(), look.top(), look.bottom(), look.front(), true)));
+	}
+
+	private Look checked(Look look) {
+		if (look.isTurned() && look.turns() != 1) {
+			throw new IllegalStateException("The block '" + name + "' has a " + (look.isModel() ? "3D model" : "front") + ", so it can't be turned() too.");
+		}
+		return look;
 	}
 
 	/**
@@ -148,6 +173,27 @@ public final class ScriptBlock {
 		if (least < 0 || most < least) throw new IllegalArgumentException("It can't be from " + least + " to " + most + ". Write the lower number first.");
 		leastXp = least;
 		mostXp = most;
+		return this;
+	}
+
+	/**
+	 * Lets it shine, with a number from 1 to 15: {@code light(14)} is as bright as a torch. The light comes from invisible blocks
+	 * on its sides, so at least one of them has to be free.
+	 */
+	public ScriptBlock light(int level) {
+		if (level < 0 || level > MOST_LIGHT) throw new IllegalArgumentException("Its light can't be " + level + ". Use a number from 1 to " + MOST_LIGHT + ".");
+		light = level;
+		clocks.removeIf(Clock::isQuiet);
+		if (level > 0) clocks.add(new Clock(SHINE_TICKS, true, lamp -> script.platform().blocks().lights.shine(lamp, false)));
+		return this;
+	}
+
+	/**
+	 * Runs again and again for each one in the world, as long as a player isn't too far away: {@code every(minutes(10), block ->
+	 * ripe.place(block))}. The time starts when someone places it.
+	 */
+	public ScriptBlock every(long ticks, ThingCallback<Block> code) {
+		clocks.add(new Clock(ticks, false, block -> run(() -> code.run(block))));
 		return this;
 	}
 

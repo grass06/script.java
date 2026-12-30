@@ -194,7 +194,8 @@ class PackDeliveryTest {
 		steve.answerPack(ResourcePackStatus.FAILED_DOWNLOAD);
 		steve.answerPack(ResourcePackStatus.FAILED_DOWNLOAD);
 		assertEquals(List.of("The game of Steve can't download the resource pack from " + address
-				+ ". When players can't reach that address, for example because of a proxy, change web-address or web-port in config.yml."), logged);
+				+ ". Use /script pack to see what to do about it."), logged);
+		assertEquals(List.of(), steve.messages());
 		steve.answerPack(ResourcePackStatus.FAILED_RELOAD);
 		assertEquals("The game of Steve can't use the resource pack. The log of the game says why.", logged.getLast());
 
@@ -242,6 +243,45 @@ class PackDeliveryTest {
 		config.set("web-address", "play.example.com:25570");
 		settings.read();
 		assertEquals("http://play.example.com:25570", pages.address(null));
+	}
+
+	/** Without a port, a game would try port 80. */
+	@Test
+	void anAddressDoesntNeedAPort() throws Exception {
+		config.set("web-port", 8123);
+		config.set("web-address", "play.example.com");
+		settings.read();
+		assertEquals("http://play.example.com:8123", pages.address(steve.joined));
+		config.set("web-address", "[2001:db8::1]");
+		settings.read();
+		assertEquals("http://[2001:db8::1]:8123", pages.address(steve.joined));
+		config.set("web-port", 0);
+		config.set("web-address", "play.example.com/");
+		settings.read();
+		assertEquals("http://play.example.com:25565", pages.address(null));
+		// Whoever writes one of these has a web server in front of it.
+		for (String own : List.of("https://packs.example.com", "http://packs.example.com", "https://example.com/minecraft")) {
+			config.set("web-address", own);
+			settings.read();
+			assertEquals(own, pages.address(null));
+		}
+	}
+
+	@Test
+	void adminsHearItInTheGame() throws Exception {
+		steve.permissions.add("script.admin");
+		picture("ruby.png", 16);
+		join();
+		assertEquals(List.of(), steve.messages());
+		steve.answerPack(ResourcePackStatus.FAILED_DOWNLOAD);
+		String text = "Your game can't download the resource pack of this server. Click here to see what to do about it.";
+		assertEquals(List.of(text), steve.messages());
+		// While someone is still joining, there's no chat yet.
+		join();
+		assertEquals(List.of(text, text), steve.messages());
+		steve.answerPack(ResourcePackStatus.SUCCESSFULLY_LOADED);
+		join();
+		assertEquals(2, steve.messages().size());
 	}
 
 	@Test

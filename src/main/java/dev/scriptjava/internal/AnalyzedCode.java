@@ -1,11 +1,13 @@
 package dev.scriptjava.internal;
 
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -16,9 +18,11 @@ import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.util.ArrayList;
@@ -316,5 +320,47 @@ final class AnalyzedCode {
 	/** Whether it's the name of this variable. */
 	boolean isVariable(Tree tree, Element variable) {
 		return tree instanceof IdentifierTree && variable != null && variable.equals(elementOf(tree));
+	}
+
+	/** Every place that has the name of this variable. */
+	List<TreePath> usesOf(Element variable) {
+		List<TreePath> uses = new ArrayList<>();
+		new TreePathScanner<Void, Void>() {
+			@Override
+			public Void visitIdentifier(IdentifierTree name, Void nothing) {
+				if (isVariable(name, variable)) uses.add(getCurrentPath());
+				return null;
+			}
+		}.scan(start, null);
+		return uses;
+	}
+
+	/** Whether a variable gets another value somewhere. */
+	boolean isChanged(Element variable) {
+		boolean[] isChanged = {false};
+		new TreeScanner<Void, Void>() {
+			@Override
+			public Void visitAssignment(AssignmentTree change, Void nothing) {
+				isChanged[0] |= variable.equals(elementOf(change.getVariable()));
+				return super.visitAssignment(change, nothing);
+			}
+		}.scan(unit, null);
+		return isChanged[0];
+	}
+
+	/** Whether it's a variable in a method that keeps what it has from the start. */
+	boolean staysTheSame(Element variable) {
+		if (variable == null || variable.getKind() != ElementKind.LOCAL_VARIABLE && variable.getKind() != ElementKind.BINDING_VARIABLE || isChanged(variable)) return false;
+		// In code with a mistake it can be made of itself, like int a = a; and following that never ends.
+		for (TreePath use : usesOf(variable)) for (Tree around : use) if (around instanceof VariableTree made && variable.equals(elementOf(made))) return false;
+		return true;
+	}
+
+	/** What such a variable is, also the one in {@code event.getEntity() instanceof LivingEntity mob}. Null when that isn't clear. */
+	ExpressionTree valueOf(Element variable) {
+		TreePath made = staysTheSame(variable) ? trees.getPath(variable) : null;
+		if (made == null) return null;
+		if (variable.getKind() == ElementKind.LOCAL_VARIABLE) return ((VariableTree) made.getLeaf()).getInitializer();
+		return made.getParentPath().getParentPath().getLeaf() instanceof InstanceOfTree check ? check.getExpression() : null;
 	}
 }

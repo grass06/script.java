@@ -114,6 +114,7 @@ final class ScriptRuntime implements Form.Owner {
 	private volatile Script script;
 	private long loadedAt;
 	private volatile boolean closed;
+	private boolean isLeaving;
 
 	ScriptRuntime(String name, String fileName, Platform platform, ErrorReporter reporter, ScriptClassLoader loader,
 			ScriptSettings settings) {
@@ -482,14 +483,23 @@ final class ScriptRuntime implements Form.Owner {
 		return custom;
 	}
 
+	/** When a new version of it comes in a moment. What was in this one can be in another script then, so nothing is reserved any more. */
+	void leaveSoon() {
+		isLeaving = true;
+	}
+
+	/** For names that only one script can have. */
+	private void keepFrom(ScriptRuntime other, String what, String name) {
+		if (other == this || isLeaving) return;
+		throw new IllegalStateException(fileName + " already has " + what + " with the name '" + name + "'. Take another name for this one, or take it out there first.");
+	}
+
 	/** @param title null to make one from the name */
 	ScriptBlock customBlock(String name, String picture, String title, String... lore) {
 		ScriptBlock custom = new ScriptBlock(this, name, picture, title, lore);
 		OwnBlocks blocks = platform.blocks();
 		ScriptBlock other = blocks.all.named(custom.name);
-		if (other != null && other.script != this) {
-			throw new IllegalStateException("Another script already has a block with the name '" + custom.name + "'. Take another name for this one.");
-		}
+		if (other != null) other.script.keepFrom(this, "a block", custom.name);
 		if (closed) return custom;
 		if (!hasBlocks) {
 			hasBlocks = true;
@@ -516,9 +526,7 @@ final class ScriptRuntime implements Form.Owner {
 	ScriptBiome customBiome(String name) {
 		ScriptBiome custom = new ScriptBiome(this, name);
 		ScriptBiome other = ScriptBiome.ALL.named(custom.name);
-		if (other != null && !other.isFrom(this)) {
-			throw new IllegalStateException("Another script already has a biome with the name '" + custom.name + "'. Take another name for this one.");
-		}
+		if (other != null) other.script.keepFrom(this, "a biome", custom.name);
 		if (closed) return custom;
 		if (!hasBiomes) {
 			hasBiomes = true;

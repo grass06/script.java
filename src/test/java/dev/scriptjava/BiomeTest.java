@@ -313,7 +313,7 @@ class BiomeTest extends RunningScriptTest {
 		startWithMoon();
 		ScriptBiome first = moon;
 		start(other, script -> {
-			assertEquals("Another script already has a biome with the name 'moon'. Take another name for this one.",
+			assertEquals("Test.java already has a biome with the name 'moon'. Take another name for this one, or take it out there first.",
 					messageOf(IllegalStateException.class, () -> script.customBiome("MOON")));
 			assertEquals("'my moon' can't be the name of a biome. Use letters, numbers, - and _, like \"moon\".",
 					messageOf(IllegalArgumentException.class, () -> script.customBiome("my moon")));

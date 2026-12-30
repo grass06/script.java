@@ -284,6 +284,17 @@ class PackFolderTest {
 				+ "\"c\":{\"model\":\"script.java:block/oven\",\"y\":180},\"d\":{\"model\":\"script.java:block/oven\",\"y\":270}}", variants("mushroom_stem").toString());
 	}
 
+	/** Like the grass of Minecraft. */
+	@Test
+	void ownBlocksCanBeTurned() throws IOException {
+		picture("moon.png", 16, 16);
+		block("moon", new BlockKinds.Look("moon.png", null, null, null, true), "minecraft:mushroom_stem[a]");
+		pack.read();
+		assertEquals("{\"a\":[{\"model\":\"script.java:block/moon\"},{\"model\":\"script.java:block/moon\",\"y\":90},"
+				+ "{\"model\":\"script.java:block/moon\",\"y\":180},{\"model\":\"script.java:block/moon\",\"y\":270}]}", variants("mushroom_stem").toString());
+		assertEquals("\"minecraft:block/cube_all\"", json(OURS + "models/block/moon.json").get("parent").toString());
+	}
+
 	@Test
 	void ownBlocksCanBeModels() throws IOException {
 		picture("wood/oak.png", 16, 16);

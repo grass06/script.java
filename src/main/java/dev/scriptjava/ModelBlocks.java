@@ -11,6 +11,7 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
@@ -71,7 +72,7 @@ final class ModelBlocks {
 		}
 	}
 
-	private static final String KEY = "model/";
+	private static final String KEY = "model";
 	private static final NamespacedKey MARKER = new NamespacedKey(Marks.NAMESPACE, "model");
 
 	private final Platform platform;
@@ -92,7 +93,7 @@ final class ModelBlocks {
 	}
 
 	private static NamespacedKey key(int x, int y, int z) {
-		return new NamespacedKey(Marks.NAMESPACE, KEY + x + "_" + y + "_" + z);
+		return PlaceKeys.of(KEY, x, y, z);
 	}
 
 	private static PersistentDataContainer data(Block block) {
@@ -101,18 +102,20 @@ final class ModelBlocks {
 
 	/** Goes through the ones that a chunk or a file remembers. */
 	static void forEach(PersistentDataContainer data, BiConsumer<BlockVector, Model> code) {
-		if (data.isEmpty()) return;
-		for (NamespacedKey key : data.getKeys()) {
-			if (!key.getNamespace().equals(Marks.NAMESPACE) || !key.getKey().startsWith(KEY)) continue;
-			String[] place = key.getKey().substring(KEY.length()).split("_");
-			code.accept(new BlockVector(Integer.parseInt(place[0]), Integer.parseInt(place[1]), Integer.parseInt(place[2])),
-					Model.of(data.get(key, PersistentDataType.STRING)));
-		}
+		PlaceKeys.forEach(data, KEY, (place, key) -> code.accept(place, Model.of(data.get(key, PersistentDataType.STRING))));
 	}
 
 	/** When a part of a world is loaded. */
 	void read(Chunk chunk) {
 		forEach(chunk.getPersistentDataContainer(), (place, model) -> all.putIfAbsent(blockAt(chunk, place), new Shown(model)));
+	}
+
+	/** Goes through the ones in a part of a world, with their names. */
+	void in(Chunk chunk, BiConsumer<Block, String> code) {
+		forEach(chunk.getPersistentDataContainer(), (place, model) -> {
+			Block block = blockAt(chunk, place);
+			if (model.isAt(block)) code.accept(block, model.name);
+		});
 	}
 
 	/** When a part of a world goes away. The server can keep what's in there for a while, and then there would be two of them. */
@@ -123,6 +126,12 @@ final class ModelBlocks {
 	private void leave(Block block) {
 		Shown shown = all.remove(block);
 		if (shown != null) shown.hide();
+	}
+
+	/** When a whole world goes away. The server doesn't say anything about its parts then. */
+	void leave(World world) {
+		all.keySet().stream().filter(block -> block.getWorld().equals(world)).toList().forEach(this::leave);
+		markers.removeIf(marker -> marker.getWorld().equals(world));
 	}
 
 	private static Block blockAt(Chunk chunk, BlockVector place) {
@@ -210,9 +219,14 @@ final class ModelBlocks {
 			return;
 		}
 		ScriptBlock own = named.apply(shown.model.name);
+		if (own != null && !own.look().isModel()) {
+			// It has pictures now, so it's a mushroom block from now on.
+			platform.blocks().put(own, block, shown.model.front);
+			return;
+		}
 		if (own != null && own.isSolid != shown.model.isSolid) {
 			Model model = new Model(own.name, shown.model.front, own.isSolid);
-			block.setType(model.type());
+			BlockVariables.keep(block, () -> block.setType(model.type()));
 			put(block, model);
 			shown = all.get(block);
 		}

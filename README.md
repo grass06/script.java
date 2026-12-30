@@ -32,15 +32,16 @@ public class Welcome extends Script {
   for forms, boss bars, trades, name tags, the look of the chat and chests to store things.
 - **Your own items, enchantments, mobs and worlds.** Make an item that does something when you click with it, a book for
   the anvil, a boss that comes back by itself after a while, or a world with your own terrain and your own sky.
-- **Your own blocks.** With your picture or a 3D model, like ruby ore, a chair or a jump pad. They drop what you want, do
-  something when players click them or step on them, and can be in the ground of new worlds and of the normal one.
+- **Your own blocks.** With your picture or a 3D model, like ruby ore, a chair, a lamp or a machine. They drop what you
+  want, do something when players click them or every few seconds, and can be in the ground of new worlds and of the
+  normal one.
 - **Your own pictures and sounds.** Put them in a folder, and use them for items, blocks, armor, menus and in the chat.
   Players get them from your server while they join.
 - **Moments that players remember.** `cutscene` lets their view fly around like in a film, `toast` shows a little window
   like for an advancement, and `melody` plays a few notes.
 - **Your own advancements.** They get their own tab next to Minecraft's, with lines, hidden ones and "57/100". Players
   see them right away, without a restart or a data pack.
-- **Areas know who's in them.** Protect one, keep fights out of it, or put all its blocks back after a game.
+- **Areas know who's in them.** Protect one, keep mobs or fights out of it, or put all its blocks back after a game.
 - **Games are ready to go.** `game("Spleef", 2, 8)` brings a lobby, a countdown, teams and a winner, and players get
   their own things back afterwards.
 - **Variables are saved.** `vars` keeps numbers, text, lists, locations and items after a reload or a restart. Every
@@ -101,14 +102,15 @@ You need the permission `script.admin` for these. Operators have it. `/sj` works
 | `/script new <name>` | Makes a new script to start from |
 | `/script example [name]` | Adds one of the [whole scripts](https://grass06.github.io/script.java/) of the docs, like homes or a shop |
 | `/script get <link> [name]` | Gets a script from a website, like GitHub or Pastebin. It's disabled until someone has read it. Pictures and sounds work too. Only for people who can use `/script run`. |
+| `/script pack` | Shows where players get the resource pack with your pictures and sounds, who has it, and whether the download works |
 | `/script edit <script> [line]` | Opens a script in a window in the game. Only for people who can use `/script run`. |
 | `/script settings <script>` | Opens the settings of a script in a window in the game. Only for people who can use `/script run`. |
 | `/script project` | Makes a project for IntelliJ IDEA or VS Code, with autocomplete for everything that scripts can use |
 | `/script vscode [stop]` | Opens VS Code on a web page. Your server needs Linux and one more open port for that. Only for people who can use `/script run`. |
 | `/script copy <here\|hand\|block\|area>` | Gives you the code for a place, an item, a block or an area in the game |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game |
-| `/script item <name> [player]` | Gives someone an item that a script made |
-| `/script block <name> [player]` | Gives someone a block that a script made |
+| `/script item <name> [amount] [player]` | Gives someone an item that a script made |
+| `/script block <name> [amount] [player]` | Gives someone a block that a script made, 64 of them without a number |
 | `/script enchant <name> [level] [player]` | Puts an enchantment that a script made on what someone holds |
 | `/script mob <name> [player]` | Spawns a mob that a script made |
 | `/script advancement <name> [player]` | Gives someone an advancement that a script made, or takes it away again |

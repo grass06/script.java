@@ -1,5 +1,6 @@
 package dev.scriptjava;
 
+import dev.scriptjava.Areas.Rule;
 import java.util.AbstractList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -11,6 +12,7 @@ import java.util.function.DoubleConsumer;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import org.bukkit.Color;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -54,6 +56,8 @@ public final class Area {
 
 	private PlayerCallback enter;
 	private PlayerCallback leave;
+	/** Where someone goes who falls out of it. Null when they just fall. */
+	private PlayerPlaceCallback rescue;
 	private final Set<Player> inside = new HashSet<>();
 	/** Who has this can change blocks. Null when everyone can. */
 	private String permission;
@@ -128,7 +132,59 @@ public final class Area {
 	 * and don't appear in there.
 	 */
 	public Area peaceful() {
-		script.areas().calm(this);
+		return with(Rule.NO_DAMAGE, Rule.NO_HUNGER, Rule.NO_TARGETS, Rule.NO_MONSTERS);
+	}
+
+	/**
+	 * No mobs come there by themselves, no matter whether it's day or night: {@code area(world("plots")).noMobs()}. The ones from
+	 * scripts, commands, eggs and breeding still do, and the ones that are there already stay.
+	 */
+	public Area noMobs() {
+		return with(Rule.NO_MOBS);
+	}
+
+	/** Players in there can't hurt other players, and others can't hurt them. */
+	public Area noPvp() {
+		return with(Rule.NO_PVP);
+	}
+
+	/** Players don't get hungry in there. */
+	public Area noHunger() {
+		return with(Rule.NO_HUNGER);
+	}
+
+	/** Players don't get hurt when they fall down in there. */
+	public Area noFallDamage() {
+		return with(Rule.NO_FALL_DAMAGE);
+	}
+
+	/**
+	 * Whoever falls out of the world is back at its spawn, and nothing happens to them: {@code area(lobby).noVoid()}. When it isn't
+	 * a whole world, that's also so for everyone who falls out of the bottom of the area.
+	 */
+	public Area noVoid() {
+		return noVoid(_ -> null);
+	}
+
+	/** Like the other one, but they're back at this place. */
+	public Area noVoid(Location place) {
+		if (place == null) throw new IllegalArgumentException("The place isn't there (null).");
+		Location own = place.clone();
+		return noVoid(_ -> own);
+	}
+
+	/**
+	 * Like the other one, with a place for each player: {@code noVoid(player -> vars.of(player).getLocation("checkpoint"))}. When
+	 * there's none, they're back at the spawn.
+	 */
+	public Area noVoid(PlayerPlaceCallback place) {
+		rescue = place;
+		script.areas().watch(this);
+		return with(Rule.NO_VOID);
+	}
+
+	private Area with(Rule... rules) {
+		script.areas().add(this, rules);
 		return this;
 	}
 
@@ -173,8 +229,12 @@ public final class Area {
 	}
 
 	private boolean contains(World where, double x, double y, double z) {
-		if (isWhole) return where.equals(world);
-		return x >= lowX && x < highX + 1 && z >= lowZ && z < highZ + 1 && y >= lowY && y < highY + 1 && where.equals(world);
+		return isIn(where, x, z) && (isWhole || y >= lowY && y < highY + 1);
+	}
+
+	/** Also above and below it. */
+	private boolean isIn(World where, double x, double z) {
+		return where.equals(world) && (isWhole || x >= lowX && x < highX + 1 && z >= lowZ && z < highZ + 1);
 	}
 
 	/** Everyone who's in there now. */
@@ -359,6 +419,24 @@ public final class Area {
 	/** Whether this player can change blocks. */
 	boolean lets(Player player) {
 		return permission == null || player != null && player.hasPermission(permission);
+	}
+
+	/** Brings someone back who falls out of it. */
+	void rescue(Player player) {
+		if (rescue == null || !isFallingOut(player)) return;
+		script.run("area", () -> {
+			Location place = rescue.place(player);
+			player.teleport(place != null ? place : Worlds.spawn(world));
+			player.setFallDistance(0);
+		});
+	}
+
+	private boolean isFallingOut(Player player) {
+		double height = player.getY();
+		if (height >= lowY || !isIn(player.getWorld(), player.getX(), player.getZ())) return false;
+		// Below an area there can be other places, like a cave.
+		if (height >= world.getMinHeight() && !inside.contains(player)) return false;
+		return !player.isDead() && !player.isFlying() && player.getGameMode() != GameMode.SPECTATOR;
 	}
 
 	/** @param player may have moved, or logged out */

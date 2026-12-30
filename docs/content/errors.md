@@ -54,7 +54,7 @@ Tip for Hello.java line 5: == only looks if it's the same object, and not what's
                          ^
 ```
 
-There are tips for things that players see in another way than you wrote them, like `<green>` in `player.sendMessage(...)`, for changes that get lost, for numbers without what's behind the point, for what can be `null`, and for some more.
+There are tips for things that players see in another way than you wrote them, like `<green>` in `player.sendMessage(...)`, for changes that get lost, for numbers without what's behind the point, for what can be `null`, for players in events that never have one, and for some more.
 
 When it's right the way it is, write `// ok` at the end of the line. With `tips: false` in the [settings](start.md#settings) there are none at all.
 

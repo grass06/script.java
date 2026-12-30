@@ -14,14 +14,18 @@ import java.util.Map;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
 import org.bukkit.ExplosionResult;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Husk;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Sheep;
@@ -47,6 +51,9 @@ import org.bukkit.event.entity.EntityTargetEvent.TargetReason;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.persistence.PersistentDataType;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /** Boxes of blocks that know who's in there. */
@@ -55,6 +62,11 @@ class AreaTest extends RunningScriptTest {
 	private final FakeSender steve = FakeSender.player("Steve");
 	private final FakeSender alex = FakeSender.player("Alex", "my.build");
 	private Area area;
+
+	@AfterEach
+	void close() {
+		runtime.close();
+	}
 
 	private void startWithArea() throws Throwable {
 		start(script -> area = script.area(world.at(10.7, 60, -3), world.at(8, 62.5, 1)));
@@ -316,7 +328,16 @@ class AreaTest extends RunningScriptTest {
 	}
 
 	private static EntityDamageEvent hit(Entity attacker, Entity who) {
-		return new EntityDamageByEntityEvent(attacker, who, DamageCause.ENTITY_ATTACK, null, new HashMap<>(Map.of(DamageModifier.BASE, 1.0)),
+		return hit(attacker, null, who);
+	}
+
+	/** @param behind who lit the TNT, or null */
+	private static EntityDamageEvent hit(Entity attacker, Entity behind, Entity who) {
+		DamageSource source = FakeWorld.proxy(DamageSource.class, (_, method, _) -> {
+			if (method.getName().equals("getCausingEntity")) return behind;
+			throw new UnsupportedOperationException(method.toString());
+		});
+		return new EntityDamageByEntityEvent(attacker, who, DamageCause.ENTITY_ATTACK, source, new HashMap<>(Map.of(DamageModifier.BASE, 1.0)),
 				new HashMap<>(Map.of(DamageModifier.BASE, damage -> -0.0)), false);
 	}
 
@@ -371,6 +392,153 @@ class AreaTest extends RunningScriptTest {
 		assertTrue(fire(new EntityTargetEvent(outside, steve.player(), TargetReason.CLOSEST_PLAYER)));
 		assertFalse(fire(new EntityTargetEvent(outside, alex.player(), TargetReason.CLOSEST_PLAYER)));
 		assertFalse(fire(new EntityTargetEvent(zombie, null, TargetReason.FORGOT_TARGET)));
+	}
+
+	@Test
+	void eachRuleWorksAlone() throws Throwable {
+		start(script -> {
+			script.area(world.world(), 0, 0, 0, 9, 9, 9).noFallDamage();
+			script.area(world.world(), 20, 0, 0, 29, 9, 9).noPvp();
+			script.area(world.world(), 40, 0, 0, 49, 9, 9).noHunger();
+		});
+		put(steve, world.at(5, 5, 5));
+		put(alex, world.at(100, 5, 5));
+		Entity zombie = new FakeEntity(Zombie.class, world.at(5, 5, 5)).entity();
+		assertTrue(fire(hurt(steve.player(), DamageCause.FALL)));
+		assertFalse(fire(hurt(steve.player(), DamageCause.FIRE)));
+		assertFalse(fire(hit(alex.player(), steve.player())));
+		assertFalse(fire(new FoodLevelChangeEvent(steve.player(), 19)));
+
+		put(steve, world.at(25, 5, 5));
+		assertFalse(fire(hurt(steve.player(), DamageCause.FALL)));
+		assertTrue(fire(hit(alex.player(), steve.player())));
+		assertTrue(fire(hit(steve.player(), alex.player())), "also not from in there");
+		Entity tnt = new FakeEntity(TNTPrimed.class, world.at(25, 5, 5)).entity();
+		assertTrue(fire(hit(tnt, alex.player(), steve.player())));
+		assertFalse(fire(hit(tnt, steve.player(), steve.player())), "their own one");
+		assertFalse(fire(hit(tnt, steve.player())));
+		assertFalse(fire(hit(zombie, steve.player())));
+		assertFalse(fire(new FoodLevelChangeEvent(steve.player(), 19)));
+
+		put(steve, world.at(45, 5, 5));
+		assertFalse(fire(hit(alex.player(), steve.player())));
+		assertTrue(fire(new FoodLevelChangeEvent(steve.player(), 19)));
+		assertEquals(Map.of("Also", List.of("3 areas")), runtime.parts());
+	}
+
+	@Test
+	void noMobsComeByThemselves() throws Throwable {
+		start(script -> {
+			area = script.area(world.world()).noMobs();
+			script.customMob("king", Zombie.class, "King", null);
+		});
+		FakeEntity cow = new FakeEntity(Cow.class, world.at(5, 5, 5));
+		for (SpawnReason itself : List.of(SpawnReason.NATURAL, SpawnReason.SPAWNER, SpawnReason.PATROL, SpawnReason.JOCKEY)) {
+			assertTrue(fire(new CreatureSpawnEvent((LivingEntity) cow.entity(), itself)), itself + "");
+		}
+		for (SpawnReason asked : List.of(SpawnReason.COMMAND, SpawnReason.CUSTOM, SpawnReason.SPAWNER_EGG, SpawnReason.DISPENSE_EGG, SpawnReason.BREEDING,
+				SpawnReason.BUILD_IRONGOLEM, SpawnReason.SLIME_SPLIT, SpawnReason.CURED)) {
+			assertFalse(fire(new CreatureSpawnEvent((LivingEntity) cow.entity(), asked)), asked + "");
+		}
+		assertFalse(fire(new CreatureSpawnEvent((LivingEntity) new FakeEntity(Cow.class, new FakeWorld("nether").at(5, 5, 5)).entity(), SpawnReason.NATURAL)));
+		// A script that has mobs of its own still wants them.
+		FakeEntity king = new FakeEntity(Zombie.class, world.at(5, 5, 5));
+		ScriptMob.ALL.mark(king.entity().getPersistentDataContainer(), "king");
+		assertFalse(fire(new CreatureSpawnEvent((LivingEntity) king.entity(), SpawnReason.NATURAL)));
+
+		// These come with a new part of the world.
+		FakeEntity sheep = new FakeEntity(Sheep.class, world.at(8, 5, 8));
+		FakeEntity arrow = new FakeEntity(Arrow.class, world.at(8, 5, 8));
+		FakeEntity farAway = new FakeEntity(Sheep.class, world.at(20, 5, 8));
+		FakeEntity husk = new FakeEntity(Husk.class, world.at(8, 5, 8));
+		husk.entity().getPersistentDataContainer().set(new NamespacedKey("script.java", "wanted"), PersistentDataType.BYTE, (byte) 1);
+		world.entities.addAll(List.of(sheep.entity(), arrow.entity(), king.entity(), farAway.entity(), husk.entity()));
+		platform.fire(new ChunkLoadEvent(world.chunk(0, 0), false));
+		platform.tick(3);
+		assertTrue(sheep.there, "it was there before");
+		platform.fire(new ChunkLoadEvent(world.chunk(0, 0), true));
+		platform.tick(3);
+		assertFalse(sheep.there);
+		assertTrue(arrow.there && king.there && farAway.there && husk.there, "a script wants the husk there: spot.spawn(Husk.class)");
+		area.remove();
+		platform.fire(new ChunkLoadEvent(world.chunk(1, 0), true));
+		platform.tick(3);
+		assertTrue(farAway.there);
+	}
+
+	@Test
+	void nobodyFallsOutOfTheWorld() throws Throwable {
+		start(script -> script.area(world.world()).noVoid());
+		world.spawn = world.at(100, 64, 100);
+		platform.online.addAll(List.of(steve.player(), alex.player()));
+		put(steve, world.at(5, -63.5, 5));
+		put(alex, new FakeWorld("nether").at(5, -80, 5));
+		platform.tick(2);
+		assertEquals(world.at(5, -63.5, 5), steve.place);
+		put(steve, world.at(5, -64.5, 5));
+		assertTrue(fire(hurt(steve.player(), DamageCause.VOID)));
+		assertFalse(fire(hurt(alex.player(), DamageCause.VOID)));
+		assertFalse(fire(hurt(steve.player(), DamageCause.FALL)));
+		platform.tick(1);
+		assertEquals(world.at(100.5, 64, 100.5), steve.place);
+		assertEquals(-80, alex.place.getY());
+
+		// Someone built there.
+		world.ground = 70;
+		put(steve, world.at(5, -100, 5));
+		platform.tick(1);
+		assertEquals(world.at(100.5, 70, 100.5), steve.place);
+
+		// These want to be there, or are dead.
+		Location below = world.at(5, -100, 5);
+		put(steve, below);
+		steve.mode = GameMode.SPECTATOR;
+		platform.tick(1);
+		steve.mode = GameMode.CREATIVE;
+		steve.flies = true;
+		platform.tick(1);
+		steve.flies = false;
+		steve.dead = true;
+		platform.tick(1);
+		assertEquals(below, steve.place);
+	}
+
+	@Test
+	void anAreaCanHaveItsOwnVoid() throws Throwable {
+		start(script -> {
+			script.area(world.world(), 0, 50, 0, 9, 60, 9).noVoid(world.at(1, 55, 1)).onLeave(_ -> heard.add("left"));
+			script.area(world.world(), 20, 50, 0, 29, 60, 9).noVoid(player -> player.getName().equals("Steve") ? world.at(21, 55, 1) : null);
+			assertMistake("The place isn't there (null).", () -> script.area(world.world()).noVoid((Location) null));
+		});
+		world.spawn = world.at(100, 64, 100);
+		platform.online.addAll(List.of(steve.player(), alex.player()));
+		// Alex walks in a cave below it.
+		put(steve, world.at(5, 51, 5));
+		put(alex, world.at(5, 30, 5));
+		platform.tick(1);
+		put(steve, world.at(5, 48, 5));
+		platform.tick(1);
+		assertEquals(world.at(1, 55, 1), steve.place);
+		assertEquals(world.at(5, 30, 5), alex.place);
+		assertEquals(List.of(), heard, "it was never out of it");
+		// Through the side
+		put(steve, world.at(12, 48, 5));
+		platform.tick(3);
+		assertEquals(world.at(12, 48, 5), steve.place);
+		assertEquals(List.of("left"), heard);
+		// Below the world there's nothing where someone could want to be.
+		put(alex, world.at(5, -65, 5));
+		platform.tick(1);
+		assertEquals(world.at(1, 55, 1), alex.place);
+
+		put(steve, world.at(25, 51, 5));
+		put(alex, world.at(25, 51, 5));
+		platform.tick(1);
+		put(steve, world.at(25, 49.9, 5));
+		put(alex, world.at(25, 49.9, 5));
+		platform.tick(1);
+		assertEquals(world.at(21, 55, 1), steve.place);
+		assertEquals(world.at(100.5, 64, 100.5), alex.place);
 	}
 
 	@Test

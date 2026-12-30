@@ -27,18 +27,21 @@ import org.bukkit.inventory.ItemStack;
 
 /** The /script command. */
 final class AdminCommand implements TabExecutor {
-	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save");
+	static final List<String> SUBCOMMANDS = List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "pack", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save");
 	/** So many things show in /script info. */
 	private static final int MOST_USES = 8;
 	private static final int MOST_SCRIPTS = 20;
-	/** So many blocks someone gets at once. */
-	private static final int STACK = 64;
+	/** So many blocks someone gets when nobody says how many. */
+	private static final int USUAL_BLOCKS = 64;
+	/** The places for items that a player has. */
+	private static final int SLOTS = 36;
 
 	private final ScriptManager scripts;
 	private final Platform platform;
 	private final Settings settings;
 	private final Consumer<CommandSender> saveVariables;
 	private final BiConsumer<String, CommandSender> vscode;
+	private final Consumer<CommandSender> pack;
 	private final CopyCommand copy;
 	private final EventsCommand events;
 	private final GetCommand get;
@@ -47,15 +50,17 @@ final class AdminCommand implements TabExecutor {
 
 	/**
 	 * @param vscode does /script vscode with what's behind it
+	 * @param pack does /script pack
 	 * @param folder where everything of script.java is
 	 */
 	AdminCommand(ScriptManager scripts, Platform platform, Settings settings, Consumer<CommandSender> saveVariables,
-			BiConsumer<String, CommandSender> vscode, Path folder) {
+			BiConsumer<String, CommandSender> vscode, Consumer<CommandSender> pack, Path folder) {
 		this.scripts = scripts;
 		this.platform = platform;
 		this.settings = settings;
 		this.saveVariables = saveVariables;
 		this.vscode = vscode;
+		this.pack = pack;
 		copy = new CopyCommand(platform);
 		events = new EventsCommand(platform);
 		get = new GetCommand(scripts, platform, folder);
@@ -98,6 +103,7 @@ final class AdminCommand implements TabExecutor {
 			case "get" -> {
 				if (checkCanRunCode(sender)) get.run(rest, sender);
 			}
+			case "pack" -> pack.accept(sender);
 			case "edit" -> {
 				if (rest.isEmpty()) askForScript(sender, "Use /script edit <script>.");
 				else editor.open(rest, sender);
@@ -157,18 +163,42 @@ final class AdminCommand implements TabExecutor {
 
 	private void giveItem(CommandSender sender, String[] args) {
 		ScriptItem item = typed(ScriptItem.ALL, "item", "customItem", args, sender);
-		Player player = item == null ? null : typedPlayer("Who gets it? Use /script item " + item.name + " <player>.", args, 2, sender);
-		if (player == null) return;
-		player.give(item.item());
-		send(sender, NamedTextColor.GREEN, player.getName() + " has a new item: " + item.name + ".");
+		if (item != null) give(sender, args, "item", item.name, item.item(), 1);
 	}
 
 	private void giveBlocks(CommandSender sender, String[] args) {
-		ScriptBlock block = typed(platform.blocks().all, "block", "customBlock", args, sender);
-		Player player = block == null ? null : typedPlayer("Who gets it? Use /script block " + block.name + " <player>.", args, 2, sender);
+		OwnBlocks blocks = platform.blocks();
+		ScriptBlock block = typed(blocks.all, "block", "customBlock", args, sender);
+		if (block != null) give(sender, args, "block", block.name, block.item(), USUAL_BLOCKS);
+		else if (args.length < 2 && !blocks.all.names().isEmpty()) send(sender, NamedTextColor.GRAY, blocks.room());
+	}
+
+	/**
+	 * Behind the name there can be how many and who, in any order: {@code /script block ruby 5 Steve}.
+	 *
+	 * @param usual how many it is without a number
+	 */
+	private void give(CommandSender sender, String[] args, String what, String name, ItemStack item, int usual) {
+		List<String> words = new ArrayList<>(Arrays.asList(args).subList(2, args.length));
+		String number = words.stream().filter(word -> word.matches("\\d+")).findFirst().orElse(null);
+		words.remove(number);
+		int stack = item.getMaxStackSize();
+		int most = stack * SLOTS;
+		int amount = number == null ? usual : number.length() > 4 ? 0 : Integer.parseInt(number);
+		if (amount < 1 || amount > most) {
+			send(sender, NamedTextColor.RED, "It can't be " + number + ". An inventory has room for 1 to " + most + ".");
+			return;
+		}
+		Player player = typedPlayer("Who gets it? Use /script " + what + " " + name + " <player>.", words.toArray(String[]::new), 0, sender);
 		if (player == null) return;
-		player.give(block.item(STACK));
-		send(sender, NamedTextColor.GREEN, player.getName() + " has " + STACK + " new blocks: " + block.name + ".");
+		List<ItemStack> stacks = new ArrayList<>();
+		for (int left = amount; left > 0; left -= stack) {
+			ItemStack some = item.clone();
+			some.setAmount(Math.min(left, stack));
+			stacks.add(some);
+		}
+		player.give(stacks);
+		send(sender, NamedTextColor.GREEN, player.getName() + " has " + (amount == 1 ? "a new " + what : amount + " new " + what + "s") + ": " + name + ".");
 	}
 
 	private void enchant(CommandSender sender, String[] args) {
@@ -275,14 +305,15 @@ final class AdminCommand implements TabExecutor {
 		help(sender, "new <name>", "make a new script");
 		help(sender, "example [name]", "add one of the scripts from the docs");
 		help(sender, "get <link> [name]", "get a script, a picture or a sound from a website");
+		help(sender, "pack", "see where players get the resource pack, and whether that works");
 		help(sender, "edit <script> [line]", "change a script in a window in the game");
 		help(sender, "settings <script>", "change its settings in a window in the game");
 		help(sender, "project", "make a project for IntelliJ IDEA or VS Code");
 		help(sender, "vscode [stop]", "open VS Code on a web page");
 		help(sender, "copy <here|hand|block|area>", "get the code for something in the game");
 		help(sender, "events", "see which events happen while you do something");
-		help(sender, "item <name> [player]", "give someone an item that a script made");
-		help(sender, "block <name> [player]", "give someone a block that a script made");
+		help(sender, "item <name> [amount] [player]", "give someone an item that a script made");
+		help(sender, "block <name> [amount] [player]", "give someone a block that a script made");
 		help(sender, "enchant <name> [level] [player]", "put an enchantment of a script on what someone holds");
 		help(sender, "mob <name> [player]", "spawn a mob that a script made");
 		help(sender, "advancement <name> [player]", "give someone an advancement of a script, or take it away again");
@@ -426,10 +457,10 @@ final class AdminCommand implements TabExecutor {
 			case "vscode" -> options.add("stop");
 			case "copy" -> options.addAll(CopyCommand.THINGS);
 			case "item" -> {
-				return completeWords(args, ScriptItem.ALL.names(), playerNames());
+				return completeWords(args, ScriptItem.ALL.names(), playerNames(), playerNames());
 			}
 			case "block" -> {
-				return completeWords(args, platform.blocks().all.names(), playerNames());
+				return completeWords(args, platform.blocks().all.names(), playerNames(), playerNames());
 			}
 			case "mob" -> {
 				return completeWords(args, ScriptMob.ALL.names(), playerNames());

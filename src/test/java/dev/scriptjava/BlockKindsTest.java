@@ -98,6 +98,17 @@ class BlockKindsTest {
 				""", text.lines().filter(line -> !line.startsWith("#")).collect(Collectors.joining("\n", "", "\n")));
 	}
 
+	/** It looks different, but it's still one block. */
+	@Test
+	void itRemembersWhatIsTurned() throws IOException {
+		Look turned = new Look("ruby.png", null, null, null, true);
+		assertTrue(kinds.put("ruby_ore", RUBY));
+		assertTrue(kinds.put("ruby_ore", turned));
+		assertTrue(Files.readString(file).endsWith("    side: ruby.png\n  turned: true\n"), Files.readString(file));
+		assertEquals(new Known("ruby_ore", List.of(FIRST), turned), read().get("ruby_ore"));
+		assertFalse(read().put("ruby_ore", turned));
+	}
+
 	@Test
 	void blocksWithAFrontHaveFour() {
 		kinds.put("oven", new Look("side.png", null, null, null));

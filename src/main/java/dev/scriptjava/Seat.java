@@ -98,7 +98,7 @@ final class Seat {
 		Location now = player.getLocation();
 		// They can also be somewhere else by now, for example after a teleport.
 		if (player.isDead() || Cutscene.isIn(player) || !isNear(now)) return;
-		Location to = isNear(before) && isFree(before.getBlock()) ? before.clone() : block == null ? place.clone() : block.getLocation().add(0.5, 1, 0.5);
+		Location to = isNear(before) && !player.collidesAt(before) ? before.clone() : block == null ? place.clone() : block.getLocation().add(0.5, 1, 0.5);
 		to.setYaw(now.getYaw());
 		to.setPitch(now.getPitch());
 		player.teleport(to);
@@ -106,10 +106,6 @@ final class Seat {
 
 	private boolean isNear(Location other) {
 		return place.getWorld().equals(other.getWorld()) && place.distanceSquared(other) <= NEAR * NEAR;
-	}
-
-	private static boolean isFree(Block feet) {
-		return feet.isPassable() && feet.getRelative(BlockFace.UP).isPassable();
 	}
 
 	private void stop() {

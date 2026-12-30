@@ -59,7 +59,7 @@ class AdminCommandTest {
 		command = new AdminCommand(manager, platform, new Settings(() -> {
 			configReads++;
 			return config;
-		}), saves::add, (typed, who) -> vscode.add(who.getName() + " " + typed), settingsFolder);
+		}), saves::add, (typed, who) -> vscode.add(who.getName() + " " + typed), who -> vscode.add(who.getName() + " wants the pack"), settingsFolder);
 	}
 
 	/** Otherwise their mobs and items are still there in the next test. */
@@ -87,21 +87,22 @@ class AdminCommandTest {
 				"/script new <name> - make a new script",
 				"/script example [name] - add one of the scripts from the docs",
 				"/script get <link> [name] - get a script, a picture or a sound from a website",
+				"/script pack - see where players get the resource pack, and whether that works",
 				"/script edit <script> [line] - change a script in a window in the game",
 				"/script settings <script> - change its settings in a window in the game",
 				"/script project - make a project for IntelliJ IDEA or VS Code",
 				"/script vscode [stop] - open VS Code on a web page",
 				"/script copy <here|hand|block|area> - get the code for something in the game",
 				"/script events - see which events happen while you do something",
-				"/script item <name> [player] - give someone an item that a script made",
-				"/script block <name> [player] - give someone a block that a script made",
+				"/script item <name> [amount] [player] - give someone an item that a script made",
+				"/script block <name> [amount] [player] - give someone a block that a script made",
 				"/script enchant <name> [level] [player] - put an enchantment of a script on what someone holds",
 				"/script mob <name> [player] - spawn a mob that a script made",
 				"/script advancement <name> [player] - give someone an advancement of a script, or take it away again",
 				"/script run <code> - run some Java right away",
 				"/script save - save the variables now"), steve.messages());
 		run("dance");
-		assertEquals(46, steve.messages().size());
+		assertEquals(48, steve.messages().size());
 	}
 
 	@Test
@@ -137,6 +138,7 @@ class AdminCommandTest {
 			run("item", "sword");
 			run("item", "WAND");
 			run("item", "gem", "alex");
+			run("item", "gem", "3");
 			run("item", "gem", "Bob");
 			command.onCommand(console.sender(), null, "script", new String[] {"item", "wand"});
 		} finally {
@@ -144,9 +146,9 @@ class AdminCommandTest {
 		}
 		assertEquals(List.of("No script has an item now. They make one with customItem(\"name\", ...).",
 				"Which item? These are there: gem, wand.", "There's no item called 'sword', only gem and wand.",
-				"Steve has a new item: wand.", "Alex has a new item: gem.", "Bob isn't online."), steve.messages());
+				"Steve has a new item: wand.", "Alex has a new item: gem.", "Steve has 3 new items: gem.", "Bob isn't online."), steve.messages());
 		assertEquals(List.of("Who gets it? Use /script item wand <player>."), console.messages());
-		assertEquals(List.of("got stick"), steve.shown);
+		assertEquals(List.of("got stick", "got 3 diamond"), steve.shown);
 		assertEquals(List.of("got diamond"), alex.shown);
 	}
 
@@ -163,6 +165,9 @@ class AdminCommandTest {
 			script.customBlock("moon", "minecraft:stone", null);
 			assertEquals(List.of("moon", "ruby"), complete("block", ""));
 			assertEquals(List.of("Alex"), complete("block", "ruby", "a"));
+			assertEquals(List.of("Alex"), complete("block", "ruby", "5", "a"));
+			assertEquals(List.of(), complete("block", "ruby", "5", "alex", ""));
+			platform.blocks().save(script);
 			run("block");
 			run("block", "RUBY");
 			run("block", "moon", "alex");
@@ -172,9 +177,62 @@ class AdminCommandTest {
 			script.close();
 		}
 		assertEquals(List.of("No script has a block now. They make one with customBlock(\"name\", ...).", "Which block? These are there: moon, ruby.",
+				"There's room for 80 more, and for as many as you like with a 3D model.",
 				"Steve has 64 new blocks: ruby.", "Alex has 64 new blocks: moon."), steve.messages());
-		assertEquals(List.of("got 64 POPPED_CHORUS_FRUIT Ruby"), steve.shown);
-		assertEquals(List.of("got 64 POPPED_CHORUS_FRUIT Moon"), alex.shown);
+		assertEquals(List.of("got 64 TRIAL_KEY Ruby"), steve.shown);
+		assertEquals(List.of("got 64 TRIAL_KEY Moon"), alex.shown);
+	}
+
+	@Test
+	void givesAsManyAsYouSay() throws Exception {
+		FakeSender alex = FakeSender.player("Alex");
+		FakeSender number = FakeSender.player("123");
+		platform.online.addAll(List.of(steve.player(), alex.player(), number.player()));
+		platform.blocksFile = settingsFolder.resolve("blocks.yml");
+		ScriptRuntime script = new ScriptRuntime("Mine", "Mine.java", platform, null, null, ScriptSettings.none());
+		PackFolder.current = new PackFolder(folder, _ -> {});
+		try {
+			script.customBlock("ruby", "minecraft:stone", null);
+			run("block", "ruby", "1");
+			run("block", "ruby", "Alex", "2");
+			run("block", "ruby", "130", "alex");
+			run("block", "ruby", "5", "123");
+			for (String wrong : List.of("0", "2305", "99999999999")) run("block", "ruby", wrong);
+		} finally {
+			PackFolder.current = null;
+			script.close();
+		}
+		assertEquals(List.of("Steve has a new block: ruby.", "Alex has 2 new blocks: ruby.", "Alex has 130 new blocks: ruby.", "123 has 5 new blocks: ruby.",
+				"It can't be 0. An inventory has room for 1 to 2304.", "It can't be 2305. An inventory has room for 1 to 2304.",
+				"It can't be 99999999999. An inventory has room for 1 to 2304."), steve.messages());
+		assertEquals(List.of("got TRIAL_KEY Ruby"), steve.shown);
+		// A stack never has more than 64.
+		assertEquals(List.of("got 2 TRIAL_KEY Ruby", "got 64 TRIAL_KEY Ruby", "got 64 TRIAL_KEY Ruby",
+				"got 2 TRIAL_KEY Ruby"), alex.shown);
+		assertEquals(List.of("got 5 TRIAL_KEY Ruby"), number.shown);
+	}
+
+	@Test
+	void saysWhichOldBlocksStillTakeRoom() throws Exception {
+		platform.blocksFile = settingsFolder.resolve("blocks.yml");
+		PackFolder.current = new PackFolder(folder, _ -> {});
+		ScriptRuntime old = new ScriptRuntime("Old", "Old.java", platform, null, null, ScriptSettings.none());
+		ScriptRuntime script = new ScriptRuntime("Mine", "Mine.java", platform, null, null, ScriptSettings.none());
+		try {
+			old.customBlock("coal", "minecraft:stone", null);
+			old.customBlock("oven", "minecraft:stone", null).front("minecraft:stone");
+			platform.blocks().save(old);
+			old.close();
+			script.customBlock("ruby", "minecraft:stone", null);
+			platform.blocks().save(script);
+			run("block");
+		} finally {
+			PackFolder.current = null;
+			script.close();
+		}
+		assertEquals(List.of("Which block? These are there: ruby.", "There's room for 76 more, and for as many as you like with a 3D model."
+				+ " No script has coal or oven any more, but the worlds still know them. To make room, stop the server and delete them in plugins/script.java/blocks.yml."),
+				steve.messages());
 	}
 
 	@Test
@@ -478,7 +536,7 @@ class AdminCommandTest {
 
 	@Test
 	void completesSubcommandsAndScripts() {
-		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save"), complete(""));
+		assertEquals(List.of("reload", "enable", "disable", "list", "info", "new", "example", "get", "pack", "edit", "settings", "project", "vscode", "copy", "events", "item", "block", "enchant", "mob", "advancement", "run", "save"), complete(""));
 		assertEquals(List.of("stop"), complete("vscode", ""));
 		assertEquals(List.of("here", "hand"), complete("copy", "H"));
 		assertEquals(List.of("reload"), complete("RE"));

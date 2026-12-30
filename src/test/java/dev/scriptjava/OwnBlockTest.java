@@ -120,15 +120,15 @@ class OwnBlockTest extends RunningScriptTest {
 		startWithRuby();
 		FakeItem item = (FakeItem) ruby.item();
 		assertEquals("script.java:block/ruby_ore", item.look.toString());
-		assertEquals("POPPED_CHORUS_FRUIT <red>Ruby ore", item.name);
+		assertEquals("TRIAL_KEY <red>Ruby ore", item.name);
 		assertEquals(64, ruby.item(64).getAmount());
 		assertEquals(1, ruby.item().getAmount());
 		assertTrue(ruby.is(item));
 		assertFalse(ruby.is(new FakeItem("stick")));
 		assertFalse(ruby.is((ItemStack) null));
 		start(another(), script -> {
-			assertEquals("POPPED_CHORUS_FRUIT Moon rock 2", ((FakeItem) script.customBlock("moon_rock-2", "minecraft:stone").item()).name);
-			assertEquals("POPPED_CHORUS_FRUIT Moon <gray>From far away", ((FakeItem) script.customBlock("moon", "ruby.png", "Moon", "<gray>From far away").item()).name);
+			assertEquals("TRIAL_KEY Moon rock 2", ((FakeItem) script.customBlock("moon_rock-2", "minecraft:stone").item()).name);
+			assertEquals("TRIAL_KEY Moon <gray>From far away", ((FakeItem) script.customBlock("moon", "ruby.png", "Moon", "<gray>From far away").item()).name);
 		});
 	}
 
@@ -430,7 +430,7 @@ class OwnBlockTest extends RunningScriptTest {
 		BlockBreakEvent event = breakBlock(place);
 		assertFalse(event.isDropItems());
 		assertEquals(0, event.getExpToDrop());
-		assertEquals(List.of("POPPED_CHORUS_FRUIT <red>Ruby ore at 1 64 1"), dropped());
+		assertEquals(List.of("TRIAL_KEY <red>Ruby ore at 1 64 1"), dropped());
 		assertEquals(List.of("broken OAK_PLANKS at 1 64 1"), platform.blocks.sounds);
 		steve.mode = GameMode.CREATIVE;
 		breakBlock(place);
@@ -454,7 +454,7 @@ class OwnBlockTest extends RunningScriptTest {
 		assertEquals(List.of(), dropped());
 		ruby.drops(new FakeItem("gem"));
 		assertEquals(0, breakBlock(place).getExpToDrop());
-		assertEquals(List.of("POPPED_CHORUS_FRUIT <red>Ruby ore at 1 64 1"), dropped());
+		assertEquals(List.of("TRIAL_KEY <red>Ruby ore at 1 64 1"), dropped());
 		platform.blocks.tooHard.add(Material.DIAMOND_ORE);
 		platform.blocks.hasSilkTouch = false;
 		assertEquals(0, breakBlock(place).getExpToDrop());
@@ -531,7 +531,7 @@ class OwnBlockTest extends RunningScriptTest {
 	/** @return the blocks that are still there after an explosion a bit south of them */
 	private List<Block> explode(ExplosionResult result, Block... blocks) {
 		List<Block> hit = new ArrayList<>(List.of(blocks));
-		platform.fire(new EntityExplodeEvent(player, world.at(1.5, 64.5, 5.5), hit, 1, result));
+		platform.fire(new EntityExplodeEvent(player, world.at(1.5, 64.5, 3.5), hit, 1, result));
 		// This is what the server does then.
 		if (result == ExplosionResult.DESTROY) hit.forEach(block -> block.setType(Material.AIR));
 		return Stream.of(blocks).filter(block -> block.getType() != Material.AIR).toList();
@@ -540,11 +540,11 @@ class OwnBlockTest extends RunningScriptTest {
 	@Test
 	void explosionsBreakSoftOnes() throws Throwable {
 		startWithRuby();
-		Block stone = world.block(1, 64, 0);
+		Block stone = world.block(2, 64, 1);
 		stone.setType(Material.STONE);
 		assertEquals(List.of(place, stone), explode(ExplosionResult.TRIGGER_BLOCK, place, stone));
 		assertEquals(List.of(), explode(ExplosionResult.DESTROY, place, stone));
-		assertEquals(List.of("POPPED_CHORUS_FRUIT <red>Ruby ore at 1 64 1"), dropped());
+		assertEquals(List.of("TRIAL_KEY <red>Ruby ore at 1 64 1"), dropped());
 		ruby.place(place);
 		stone.setType(Material.STONE);
 		List<Block> hit = new ArrayList<>(List.of(place, stone));
@@ -570,7 +570,7 @@ class OwnBlockTest extends RunningScriptTest {
 		ruby.like(Material.OBSIDIAN);
 		Block behind = world.block(1, 64, 0);
 		Block beside = world.block(4, 64, 1);
-		Block before = world.block(1, 64, 2);
+		Block before = world.block(3, 64, 2);
 		for (Block block : List.of(behind, beside, before)) block.setType(Material.STONE);
 		assertEquals(List.of(place, behind), explode(ExplosionResult.DESTROY, place, behind, beside, before));
 		assertEquals(List.of(), dropped());
@@ -707,8 +707,13 @@ class OwnBlockTest extends RunningScriptTest {
 			assertEquals("tada.ogg isn't a picture.", error(() -> block.top("tada.ogg")));
 			assertEquals("Material.STICK isn't a block.", error(() -> block.like(Material.STICK)));
 			assertEquals("It can't be from 5 to 3. Write the lower number first.", error(() -> block.xp(5, 3)));
+			block.turned().top("top.png");
+			assertEquals(new BlockKinds.Look("ruby.png", "top.png", null, null, true), block.look());
+			assertEquals("The block 'ruby_ore' has a front, so it can't be turned() too.", error(() -> block.front("front.png")));
+			ScriptBlock oven = script.customBlock("oven", "ruby.png").front("front.png");
+			assertEquals("The block 'oven' has a front, so it can't be turned() too.", error(oven::turned));
 		});
-		start(another(), script -> assertEquals("Another script already has a block with the name 'ruby_ore'. Take another name for this one.",
+		start(another(), script -> assertEquals("Test.java already has a block with the name 'ruby_ore'. Take another name for this one, or take it out there first.",
 				error(() -> script.customBlock("Ruby_Ore", "ruby.png"))));
 		runtime.close();
 		start(another(), script -> script.customBlock("ruby_ore", "ruby.png"));

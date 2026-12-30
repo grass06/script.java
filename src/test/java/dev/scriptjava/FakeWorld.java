@@ -11,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.bukkit.Chunk;
@@ -87,6 +89,7 @@ final class FakeWorld implements InvocationHandler {
 			case "getLocation" -> at(x, y, z);
 			case "getChunk" -> chunk(x >> 4, z >> 4);
 			case "getType" -> type(place);
+			case "isEmpty" -> type(place) == Material.AIR;
 			case "setType" -> {
 				kinds.remove(place);
 				blocks.put(place, (Material) args[0]);
@@ -125,12 +128,25 @@ final class FakeWorld implements InvocationHandler {
 		});
 	}
 
-	private Chunk chunk(int x, int z) {
+	Chunk chunk(int x, int z) {
 		FakeData data = chunks.computeIfAbsent(new Place(x, 0, z), _ -> new FakeData());
 		return proxy(Chunk.class, (_, method, _) -> switch (method.getName()) {
+			case "getX" -> x;
+			case "getZ" -> z;
 			case "getPersistentDataContainer" -> data.container();
 			case "getWorld" -> world;
+			case "isLoaded" -> isLoaded.test(x, z);
+			case "getEntities" -> entities.stream().filter(entity -> NumberConversions.floor(entity.getX()) >> 4 == x && NumberConversions.floor(entity.getZ()) >> 4 == z)
+					.toArray(Entity[]::new);
 			default -> throw new UnsupportedOperationException(method.toString());
+		});
+	}
+
+	/** Calls the code for all blocks in a chunk that have one of these texts. */
+	void find(int chunkX, int chunkZ, Set<String> texts, BiConsumer<Block, String> code) {
+		Map.copyOf(kinds).forEach((at, text) -> {
+			Place place = (Place) at;
+			if (place.x >> 4 == chunkX && place.z >> 4 == chunkZ && texts.contains(text)) code.accept(block(place.x, place.y, place.z), text);
 		});
 	}
 
@@ -145,7 +161,10 @@ final class FakeWorld implements InvocationHandler {
 	private boolean touchesBlocks(BoundingBox box) {
 		for (int x = NumberConversions.floor(box.getMinX()); x < box.getMaxX(); x++) {
 			for (int y = NumberConversions.floor(box.getMinY()); y < box.getMaxY(); y++) {
-				for (int z = NumberConversions.floor(box.getMinZ()); z < box.getMaxZ(); z++) if (isSolid(new Place(x, y, z))) return true;
+				for (int z = NumberConversions.floor(box.getMinZ()); z < box.getMaxZ(); z++) {
+					Place place = new Place(x, y, z);
+					if (isSolid(place) && box.getMinY() < y + (type(place).name().endsWith("_CARPET") ? 0.0625 : 1)) return true;
+				}
 			}
 		}
 		return false;
@@ -190,6 +209,12 @@ final class FakeWorld implements InvocationHandler {
 			case "hasCollisionsIn" -> touchesBlocks((BoundingBox) args[0]);
 			case "createEntity" -> new FakeEntity(((Class<?>) args[1]).asSubclass(Entity.class), (Location) args[0]).entity();
 			case "getMinHeight" -> -64;
+			case "getHighestBlockYAt" -> {
+				Location at = (Location) args[0];
+				int y = 319;
+				while (y >= -64 && !isSolid(new Place(at.getBlockX(), y, at.getBlockZ()))) y--;
+				yield y;
+			}
 			case "getMaxHeight" -> 320;
 			case "getBlockAt" -> args[0] instanceof Location at ? block(at.getBlockX(), at.getBlockY(), at.getBlockZ())
 					: block((int) args[0], (int) args[1], (int) args[2]);

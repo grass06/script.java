@@ -1,5 +1,6 @@
 package dev.scriptjava;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -208,20 +209,33 @@ final class PackWriter {
 		put(ASSETS + "models/" + name + ".json", model.toString());
 		put(ASSETS + "items/" + name + ".json", itemModel(name));
 		for (int i = 0; i < block.kinds().size(); i++) {
-			JsonObject variant = new JsonObject();
-			variant.addProperty("model", Marks.NAMESPACE + ":" + name);
-			if (look.front() != null && i > 0) variant.addProperty("y", 90 * i);
 			String kind = block.kinds().get(i);
 			int start = kind.indexOf('[');
-			kinds.computeIfAbsent(kind.substring(kind.indexOf(':') + 1, start), _ -> new JsonObject()).add(kind.substring(start + 1, kind.length() - 1), variant);
+			kinds.computeIfAbsent(kind.substring(kind.indexOf(':') + 1, start), _ -> new JsonObject())
+					.add(kind.substring(start + 1, kind.length() - 1), look.isTurned() ? allWays(name) : variant(name, look.front() == null ? 0 : i));
 		}
+	}
+
+	/** @param turns how often it's turned to the right */
+	private static JsonObject variant(String model, int turns) {
+		JsonObject variant = new JsonObject();
+		variant.addProperty("model", Marks.NAMESPACE + ":" + model);
+		if (turns > 0) variant.addProperty("y", 90 * turns);
+		return variant;
+	}
+
+	/** The game takes one of them for each place, and always the same one there. */
+	private static JsonArray allWays(String model) {
+		JsonArray ways = new JsonArray();
+		for (int i = 0; i < 4; i++) ways.add(variant(model, i));
+		return ways;
 	}
 
 	private JsonObject cube(Look look, Function<String, PackFile> pictures) {
 		String side = blockPicture(look.side(), pictures);
 		JsonObject textures = new JsonObject();
 		String shape = "cube_all";
-		if (look.equals(new Look(look.side(), null, null, null))) {
+		if (look.top() == null && look.bottom() == null && look.front() == null) {
 			textures.addProperty("all", side);
 		} else {
 			shape = look.front() == null ? "cube_bottom_top" : "orientable_with_bottom";

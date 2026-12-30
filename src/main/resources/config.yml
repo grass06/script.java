@@ -29,11 +29,14 @@ pack-required: false
 # Where the games of players download that, and where the web pages of scripts are:
 # with 0 on the port of the game, which always works when players join the server
 # directly. With another number it's that port. Your host has to open it then.
+# /script pack says whether it works.
 web-port: 0
 
-# The address for that, like "play.example.com:25565". You only need this when
-# players don't join the server itself, for example with a proxy like Velocity.
-# Then it's the address where the server itself can be reached.
+# The address for that, like "play.example.com:25570". You only need this when
+# - players don't join the server itself, for example with a proxy like Velocity. Then
+#   it's the address where the server itself can be reached.
+# - your host shows another number for the port than the one that you wrote above.
+# Without a number at the end, it's the port from above.
 web-address: ""
 
 # The port of the web page that /script vscode opens. It can't be the one of the game,

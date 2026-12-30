@@ -79,6 +79,60 @@ area(world("world"), 100, 60, 100, 120, 80, 120)
 		.onlyFor("my.vip", "<gold>This room is for VIPs.");
 ```
 
+## no mobs, no void
+
+<!-- search: rule flag stop disable prevent mob mobs spawn spawning natural animals monsters void fall falling death die damage antivoid pvp fight hunger food fall damage lobby hub world whole gamerule -->
+
+These are rules for a part of a world, or for all of it. You can put as many behind each other as you like.
+
+```java
+// A whole world
+area(world("world_nether")).noMobs();
+
+// Only a part of one
+area(world("world"), 0, 60, 0, 30, 100, 30)
+		.noPvp()
+		.noHunger()
+		.noFallDamage();
+```
+
+| Method | What it does in there |
+| --- | --- |
+| `noMobs()` | No mobs come by themselves: no animals, no monsters, and none from spawners. The ones from your scripts, commands and spawn eggs still do |
+| `noVoid()` | Who falls out of the world is back at the spawn, and nothing happens to them |
+| `noPvp()` | Players can't hurt each other |
+| `noHunger()` | Players don't get hungry |
+| `noFallDamage()` | Players can fall as deep as they want |
+
+With a place in it, `noVoid` brings them there. It can also be another place for everyone, like the last checkpoint:
+
+```java
+World parkour = world("world");
+
+on(PlayerInteractEvent.class, event -> {
+	Block block = event.getClickedBlock();
+	if (event.getAction() == Action.PHYSICAL && block != null && block.getType() == Material.LIGHT_WEIGHTED_PRESSURE_PLATE) {
+		vars.of(event.getPlayer()).set("checkpoint", event.getPlayer().getLocation());
+	}
+});
+
+// Everything between these corners, and y 90 is just below the parkour
+area(parkour, 0, 90, 0, 100, 200, 100)
+		.noVoid(player -> vars.of(player).getLocation("checkpoint"));
+```
+
+When it isn't a whole world, that counts for everyone who falls through the bottom of the area. So they don't have to fall all the way down first.
+
+Mobs that are there already stay with `noMobs()`. This takes them away once:
+
+```java
+command("clearmobs", (sender, args) -> {
+	for (Entity entity : area(world("world_nether")).entities()) {
+		if (entity instanceof Mob) entity.remove();
+	}
+}).permission("my.clearmobs");
+```
+
 ## blocks in an area
 
 <!-- search: fill set cube cuboid arena reset restore save schematic structure regenerate random spot minigame count center paste copy build house island skyblock -->
@@ -161,20 +215,14 @@ public class Islands extends Script {
 
 ```java
 World lobby = emptyWorld("lobby");
-// It's always noon there, and nobody can fight
+// It's always noon there
 lobby.setTime(6000);
 lobby.setGameRule(GameRules.ADVANCE_TIME, false);
-lobby.setGameRule(GameRules.PVP, false);
+
+// Nobody can fight, and who falls off is back at the start
+area(lobby).noPvp().noVoid();
 
 playerCommand("lobby", (player, args) -> player.teleport(lobby.getSpawnLocation()));
-
-// Who falls off is back at the start
-on(EntityDamageEvent.class, event -> {
-	Entity entity = event.getEntity();
-	if (event.getCause() != EntityDamageEvent.DamageCause.VOID || !entity.getWorld().equals(lobby)) return;
-	event.setCancelled(true);
-	entity.teleport(lobby.getSpawnLocation());
-});
 ```
 
 There are a few kinds:
@@ -289,7 +337,7 @@ area(moon)
 
 `noise(x, z, 100)` goes up and down softly between -1 and 1, and each hill is about 100 blocks wide. So the ground is between 54 and 74 here. With `World.Environment.THE_END` it has the dark sky of the end. Leave that out for a normal sky.
 
-Who lives there? [Your own mobs](#your-own-mob) can appear in it with `spawnsIn(moon, 5)`.
+Who lives there? [Your own mobs](#your-own-mob) can appear in it with `spawnsIn(moon, 5)`. With [`area(moon).noMobs()`](#no-mobs-no-void) there's nobody else.
 
 | Method | What it does |
 | --- | --- |

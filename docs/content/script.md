@@ -225,6 +225,7 @@ The classes from these packages are there without an `import` line:
 - `org.bukkit.attribute`
 - `org.bukkit.block`
 - `org.bukkit.command`
+- `org.bukkit.damage`
 - `org.bukkit.enchantments`
 - `org.bukkit.entity`
 - `org.bukkit.event`

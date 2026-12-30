@@ -342,6 +342,10 @@ final class FakeSender implements InvocationHandler {
 				bossBars.remove((BossBar) args[0]);
 				return null;
 			}
+			case "collidesAt" -> {
+				Location at = (Location) args[0];
+				return at.getWorld().hasCollisionsIn(new org.bukkit.util.BoundingBox(at.getX() - 0.3, at.getY(), at.getZ() - 0.3, at.getX() + 0.3, at.getY() + 1.8, at.getZ() + 0.3));
+			}
 			case "getVirtualHost" -> {
 				return joined;
 			}

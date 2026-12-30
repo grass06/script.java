@@ -2,6 +2,7 @@ package dev.scriptjava.internal;
 
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BindingPatternTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -53,6 +54,7 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 	private ResultTips results;
 	private RunTips runs;
 	private ChangeTips changes;
+	private EventTips events;
 	/** Null for typed code. That runs once, and mostly for someone who knows what's there. */
 	private NothingTips nothings;
 
@@ -76,16 +78,17 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 			results = new ResultTips(code);
 			runs = new RunTips(code);
 			changes = new ChangeTips(code);
+			events = new EventTips(code);
 			nothings = event.getTypeElement().getSuperclass().toString().equals(TYPED) ? null : new NothingTips(code);
 			TreePath type = Trees.instance(task).getPath(event.getTypeElement());
 			if (type != null) scan(type, null);
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | StackOverflowError e) {
 			// The script works without tips too. Only tests want to know.
 			assert false : stackTrace(e);
 		}
 	}
 
-	static String stackTrace(RuntimeException error) {
+	static String stackTrace(Throwable error) {
 		StringWriter text = new StringWriter();
 		error.printStackTrace(new PrintWriter(text));
 		return text.toString();
@@ -112,6 +115,7 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 		add(runs.waiting(call, getCurrentPath()));
 		add(runs.again(call, getCurrentPath()));
 		add(runs.tooLate(call, getCurrentPath()));
+		add(events.noPlayer(call, getCurrentPath()));
 		return super.visitMethodInvocation(call, nothing);
 	}
 
@@ -127,6 +131,7 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 		add(texts.object(tree, getCurrentPath()));
 		add(results.division(tree, getCurrentPath()));
 		add(results.tooBig(tree, getCurrentPath()));
+		add(events.noPlayer(tree, getCurrentPath()));
 		return super.visitBinary(tree, nothing);
 	}
 
@@ -149,12 +154,14 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 	@Override
 	public Void visitInstanceOf(InstanceOfTree check, Void nothing) {
 		if (check.getPattern() instanceof BindingPatternTree pattern) add(changes.notGivenBack(pattern.getVariable(), check.getExpression(), getCurrentPath()));
+		add(events.noPlayer(check, getCurrentPath()));
 		return super.visitInstanceOf(check, nothing);
 	}
 
 	@Override
 	public Void visitTypeCast(TypeCastTree cast, Void nothing) {
 		add(results.random(cast, getCurrentPath()));
+		add(events.noPlayer(cast, getCurrentPath()));
 		return super.visitTypeCast(cast, nothing);
 	}
 
@@ -187,5 +194,11 @@ final class CodeTips extends TreePathScanner<Void, Void> implements TaskListener
 	public Void visitSwitch(SwitchTree tree, Void nothing) {
 		add(results.goesOn(tree));
 		return super.visitSwitch(tree, nothing);
+	}
+
+	@Override
+	public Void visitCase(CaseTree each, Void nothing) {
+		add(events.noPlayer(each, getCurrentPath()));
+		return super.visitCase(each, nothing);
 	}
 }

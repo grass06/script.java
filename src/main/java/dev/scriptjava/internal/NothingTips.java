@@ -48,7 +48,7 @@ final class NothingTips {
 			nothing("dev.scriptjava.Script.player", "when they aren't online", ""));
 
 	private final AnalyzedCode code;
-	/** Variables that have one of those from the start. */
+	/** Variables that have one of those from the start, and never anything else. */
 	private final Map<Element, MethodInvocationTree> variables = new HashMap<>();
 	/** The first place says it all. */
 	private final Set<String> told = new HashSet<>();
@@ -68,7 +68,7 @@ final class NothingTips {
 
 	/** ItemStack item = event.getItem(); */
 	void variable(Element variable, ExpressionTree value) {
-		if (AnalyzedCode.inside(value) instanceof MethodInvocationTree call && of(call) != null) variables.put(variable, call);
+		if (AnalyzedCode.inside(value) instanceof MethodInvocationTree call && of(call) != null && !code.isChanged(variable)) variables.put(variable, call);
 	}
 
 	/** event.getItem().getType(), or item.getType() when that's where it's from. */

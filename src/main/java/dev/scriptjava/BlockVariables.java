@@ -64,6 +64,14 @@ final class BlockVariables implements Listener {
 		if (data(block) != null) setData(block, null);
 	}
 
+	/** For a block that gets another type of Minecraft, but is still the same one for its script. */
+	static void keep(Block block, Runnable change) {
+		String data = data(block);
+		boolean isIts = data != null && isOf(block, data);
+		change.run();
+		if (isIts) setData(block, block.getType() + data.substring(data.indexOf('\n')));
+	}
+
 	private static boolean isOf(Block block, String data) {
 		return data.startsWith(block.getType() + "\n");
 	}
@@ -71,6 +79,8 @@ final class BlockVariables implements Listener {
 	/** Before the code of scripts, which may give the new block variables. */
 	@EventHandler(priority = EventPriority.LOWEST)
 	public void onPlace(BlockPlaceEvent event) {
+		// Nothing can take the place of these, so they stay.
+		if (OwnBlocks.current.isTakingPlace(event)) return;
 		forget(event.getBlock());
 	}
 

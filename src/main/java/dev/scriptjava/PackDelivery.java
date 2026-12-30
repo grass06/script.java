@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,6 +20,8 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.resource.ResourcePackStatus;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -39,6 +42,8 @@ final class PackDelivery implements Listener {
 	private final Consumer<String> log;
 	/** Where the last one was that someone's game knows about, by the ids of players. */
 	private final Map<UUID, String> told = new ConcurrentHashMap<>();
+	/** What their games said about that one. */
+	private final Map<UUID, ResourcePackStatus> answers = new ConcurrentHashMap<>();
 	/** What the console knows about already. */
 	private final Set<String> explained = ConcurrentHashMap.newKeySet();
 
@@ -72,12 +77,15 @@ final class PackDelivery implements Listener {
 	/** There can be another one since then. */
 	@EventHandler(priority = EventPriority.LOWEST)
 	public void onJoin(PlayerJoinEvent event) {
-		tell(event.getPlayer());
+		Player player = event.getPlayer();
+		tell(player);
+		help(player);
 	}
 
 	@EventHandler
 	public void onQuit(PlayerQuitEvent event) {
 		told.remove(event.getPlayer().getUniqueId());
+		answers.remove(event.getPlayer().getUniqueId());
 	}
 
 	/** After something changed. */
@@ -85,9 +93,33 @@ final class PackDelivery implements Listener {
 		players.forEach(this::tell);
 	}
 
+	/** SUCCESSFULLY_LOADED, DECLINED, FAILED_DOWNLOAD or FAILED_RELOAD, and ACCEPTED when a game didn't say anything yet. */
+	ResourcePackStatus answer(Player player) {
+		return switch (answers.get(player.getUniqueId())) {
+			case SUCCESSFULLY_LOADED -> ResourcePackStatus.SUCCESSFULLY_LOADED;
+			case DECLINED, DISCARDED -> ResourcePackStatus.DECLINED;
+			case FAILED_DOWNLOAD, INVALID_URL -> ResourcePackStatus.FAILED_DOWNLOAD;
+			case FAILED_RELOAD -> ResourcePackStatus.FAILED_RELOAD;
+			case null, default -> ResourcePackStatus.ACCEPTED;
+		};
+	}
+
+	/** Where the game of one of them gets it, or null. */
+	String anyAddress(Collection<? extends Player> players) {
+		return players.stream().map(player -> told.get(player.getUniqueId())).filter(Objects::nonNull).findFirst().orElse(null);
+	}
+
+	/** Who can do something about it doesn't always look at the console. */
+	private void help(Player player) {
+		if (answer(player) != ResourcePackStatus.FAILED_DOWNLOAD || !player.hasPermission("script.admin")) return;
+		player.sendMessage(AdminCommand.clickable("Your game can't download the resource pack of this server. Click here to see what to do about it.",
+				ClickEvent.runCommand("/script pack"), "/script pack").color(NamedTextColor.YELLOW));
+	}
+
 	private void tell(Player player) {
 		Pack pack = folder.pack();
 		if (pack == null) {
+			answers.remove(player.getUniqueId());
 			if (told.remove(player.getUniqueId()) != null) player.removeResourcePacks(ID);
 			return;
 		}
@@ -104,23 +136,27 @@ final class PackDelivery implements Listener {
 
 	private void send(Audience game, UUID id, String player, Pack pack, String address, Runnable done) {
 		told.put(id, address);
+		answers.remove(id);
 		game.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
 				.packs(ResourcePackInfo.resourcePackInfo(ID, URI.create(address), pack.hash()))
 				.prompt(Texts.QUESTION.with())
 				.required(settings.packRequired())
 				.callback((_, status, _) -> {
 					if (status.intermediate()) return;
-					answered(player, pack, address, status);
+					// Meanwhile there can be another one, and this one is gone.
+					if (pack == folder.pack()) {
+						answers.put(id, status);
+						answered(player, pack, address, status);
+						if (game instanceof Player online) help(online);
+					}
 					done.run();
 				}).build());
 	}
 
 	private void answered(String player, Pack pack, String address, ResourcePackStatus status) {
-		// Meanwhile there can be another one, and this one is gone.
-		if (pack != folder.pack()) return;
 		switch (status) {
 			case FAILED_DOWNLOAD, INVALID_URL -> explain(address, "The game of " + player + " can't download the resource pack from " + address
-					+ ". When players can't reach that address, for example because of a proxy, change web-address or web-port in config.yml.");
+					+ ". Use /script pack to see what to do about it.");
 			case FAILED_RELOAD -> explain(pack.hash(), "The game of " + player + " can't use the resource pack. The log of the game says why.");
 			default -> {}
 		}

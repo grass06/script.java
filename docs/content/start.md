@@ -482,14 +482,15 @@ You also need it for these commands. `/sj` works too.
 | `/script new <name>` | Makes a new script with a command in it, to start from |
 | `/script example [name]` | Adds one of the [whole scripts](scripts.md#homesjava). Without a name, it shows which ones there are. |
 | `/script get <link> [name]` | Gets a script, a picture or a sound from a website. See [scripts from a website](#scripts-from-a-website). |
+| `/script pack` | Shows where players get [the resource pack](textures.md#when-it-doesnt-arrive), who has it, and whether the download works |
 | `/script edit <script> [line]` | Opens a script in the game. See [edit scripts in the game](#edit-scripts-in-the-game). |
 | `/script settings <script>` | Opens [the settings](script.md#settings) of a script in a window in the game |
 | `/script project` | Makes a project for IntelliJ IDEA or VS Code. See [autocomplete](#autocomplete). |
 | `/script vscode` | Opens VS Code on a web page, with all your scripts in it. See [vs code in the browser](#vs-code-in-the-browser). |
 | `/script copy <what>` | Gives you the code for a place, an item, a block or an area. See [copy from the game](#copy-from-the-game). |
 | `/script events` | Shows for 10 seconds which events happen while you do something in the game. See [find an event](events.md#find-an-event). |
-| `/script item <name> [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
-| `/script block <name> [player]` | Gives someone [a block that a script made](blocks.md#your-own-block) |
+| `/script item <name> [amount] [player]` | Gives someone [an item that a script made](items.md#your-own-item) |
+| `/script block <name> [amount] [player]` | Gives someone [a block that a script made](blocks.md#your-own-block), 64 of them without a number. `/script block` shows all of them, and how much room there is for more |
 | `/script enchant <name> [level] [player]` | Puts [an enchantment that a script made](items.md#your-own-enchantment) on what someone holds |
 | `/script mob <name> [player]` | Spawns [a mob that a script made](world.md#your-own-mob) |
 | `/script advancement <name> [player]` | Gives someone [an advancement that a script made](players.md#your-own-advancement), or takes it away again |

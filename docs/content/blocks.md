@@ -1,6 +1,6 @@
 # blocks
 
-Blocks of your own. They have your pictures or a 3D model, and can do something when players click them or step on them.
+Blocks of your own. They have your pictures or a 3D model, can shine, and do something when players click them or all by themselves.
 
 ## your own block
 
@@ -16,9 +16,11 @@ ItemStack ruby = texture(item(Material.EMERALD, "<red>Ruby"), "ruby.png");
 recipe(rubyBlock.item(), "RRR", "RRR", "RRR").with('R', ruby);
 ```
 
-`/script block ruby_block` gives you some of them. In a script, that's `player.give(rubyBlock.item(64))`.
+`/script block ruby_block` gives you 64 of them, and `/script block ruby_block 1 Steve` gives one to Steve. In a script, that's `player.give(rubyBlock.item(64))`.
 
-The first word is what your worlds remember, so don't change it later. You can change everything else at any time. After you save the picture or the script, everyone who's online sees the difference. Players get the pictures [by themselves](textures.md#how-players-get-it) when they join.
+The first word is what your worlds remember, so don't change it later. You can change everything else at any time, and the blocks that are in the world change too. After you save the picture or the script, everyone who's online sees the difference. Players get the pictures [by themselves](textures.md#how-players-get-it) when they join.
+
+Pictures can also be bigger, like 64 x 64 or 256 x 256 pixels. But then players have more to download.
 
 | Method | What it does |
 | --- | --- |
@@ -26,7 +28,9 @@ The first word is what your worlds remember, so don't change it later. You can c
 | `drops(ruby)` | What falls out when someone breaks it. Without this, that's the block itself, and with `drops()` it's nothing |
 | `xp(3, 7)` | How much XP comes out of it |
 | `top("crate_top.png")` | [Another picture](#different-sides) for one side. There's also `bottom` and `front` |
+| `light(15)` | [Lets it shine](#lamps) |
 | `onClick(player -> ...)` | [Runs code](#clicks-and-steps). There's also `onPlace`, `onBreak` and `onStep` |
+| `every(minutes(5), block -> ...)` | Runs code [again and again](#machines-and-plants) for each one in the world |
 
 ## your own ore
 
@@ -65,6 +69,12 @@ customBlock("oven", "oven.png", "<white>Oven")
 
 `minecraft:oak_planks` is a picture of Minecraft itself. You find their names in the jar file of the game, in `assets/minecraft/textures/block`.
 
+When a big ground of one block looks like tiles, use `turned()`. Then each one is turned another way, like the grass of Minecraft.
+
+```java
+customBlock("moss", "moss.png", "<green>Glowing moss").like(Material.MOSS_BLOCK).light(6).turned();
+```
+
 ## clicks and steps
 
 <!-- search: onclick onplace onbreak onstep right click interact walk stand trampoline launch pad jump trap owner protect safe storage event -->
@@ -96,6 +106,47 @@ Next to the player, the code can also take the block, and the event as the third
 
 Players who sneak can still place something on a block with `onClick`, like on a chest. [`scripts/JumpPads.java`](scripts.md#jumppadsjava) is a whole script with a block.
 
+## lamps
+
+<!-- search: light level glow glowstone torch lantern bright shine luminance emit on off switch dark carpet redstone lamp -->
+
+`light` lets a block shine. The number is from 1 to 15: 15 is as bright as glowstone, and 14 is like a torch.
+
+```java
+customBlock("ruby_lamp", "ruby_lamp.png", "<red>Ruby lamp").like(Material.GLOWSTONE).light(15);
+
+// A click turns this one on and off
+ScriptBlock off = customBlock("lantern_off", "lantern_off.png", "<gray>Lantern");
+ScriptBlock on = customBlock("lantern_on", "lantern_on.png").light(12).drops(off.item());
+off.onClick((player, block) -> on.place(block));
+on.onClick((player, block) -> off.place(block));
+```
+
+The light comes from invisible blocks on its sides, and script.java puts them there and takes them away again. So at least one side needs air or water, or something that light goes through, like a carpet. Pistons and flowing water stop at those blocks, and pistons don't move the lamp.
+
+## machines and plants
+
+<!-- search: every generator machine drop spawn item timer tick again repeat grow crop farm sapling seed random time interval ripe harvest furnace -->
+
+`every` runs code again and again for each of these blocks in the world. The time starts when someone places it.
+
+```java
+ItemStack ruby = texture(item(Material.EMERALD, "<red>Ruby"), "ruby.png");
+
+// It makes a ruby every 10 seconds
+customBlock("ruby_machine", "ruby_machine.png", "<red>Ruby machine").like(Material.IRON_BLOCK).every(seconds(10), block -> {
+	block.getWorld().dropItem(block.getLocation().add(0.5, 1.2, 0.5), ruby);
+});
+
+// It grows for 5 minutes, and then there are 3 tomatoes on it
+ItemStack tomato = texture(item(Material.APPLE, "<red>Tomato"), "tomato.png");
+ScriptBlock ripe = customBlock("ripe_tomatoes", "ripe_tomatoes.json").like(Material.WHEAT).solid(false).drops(tomato.asQuantity(3));
+customBlock("tomatoes", "tomatoes.json", "<green>Tomato plant").like(Material.WHEAT).solid(false)
+		.every(minutes(5), block -> ripe.place(block));
+```
+
+It only goes on while a player isn't too far away, like with a furnace. A block that comes from a command or another plugin starts a few seconds later. [`scripts/Generators.java`](scripts.md#generatorsjava) is a whole script with machines that players can make better.
+
 ## blocks with 3d models
 
 <!-- search: blockbench model json furniture chair table lamp plant flower statue decoration sit solid walk through collision hitbox transparent -->
@@ -125,7 +176,7 @@ They aren't like other blocks in everything:
 `place` turns a block of the world into yours, and `is` tells whether it's one. `fill` of [an area](world.md#blocks-in-an-area) takes them too.
 
 ```java
-ScriptBlock lamp = customBlock("lamp", "lamp.png", "<yellow>Lamp").like(Material.GLASS);
+ScriptBlock lamp = customBlock("lamp", "lamp.png", "<yellow>Lamp").like(Material.GLASS).light(15);
 
 playerCommand("lamps", (player, args) -> {
 	Block block = player.getTargetBlockExact(20);
@@ -194,5 +245,6 @@ Minecraft can't have new blocks. So for the server, each of yours is a kind of g
 - The pictures can't be see-through, unless the block has a 3D model.
 - Steps on it, and the hits while someone breaks it, always sound like wood. All other sounds come from `like`.
 - Players without the resource pack see mushroom blocks, and purple and black cubes where there's a 3D model.
-- Real mushroom blocks don't change their sides any more when someone places another one next to them.
+- Real mushroom blocks don't change their sides any more when someone places another one next to them. Ones that builders placed before can look like yours now, mostly at the bottom of something big. Break those in creative mode, and place them again.
+- WorldEdit can copy your blocks, but don't turn or mirror them there, because most of them would be other blocks then. It also can't copy the ones with a 3D model, and neither can `/clone`: only something invisible is left of them. [`area.save`](world.md#blocks-in-an-area) takes them along.
 - When its script is gone, a block stays where it is, but it does nothing, and only players in creative mode can break it. When the script is back, everything works again.

@@ -3,11 +3,17 @@ package dev.scriptjava;
 import io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent;
 import io.papermc.paper.event.player.PlayerOpenSignEvent;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -16,6 +22,7 @@ import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.Cancellable;
@@ -32,6 +39,7 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -47,14 +55,27 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 
 /** Looks who goes in and out of the areas of one script, and keeps the protected ones as they are. */
 final class Areas {
+	/** What's different in some of them. */
+	enum Rule {
+		NO_DAMAGE, NO_FALL_DAMAGE, NO_PVP, NO_VOID, NO_HUNGER, NO_TARGETS, NO_MONSTERS, NO_MOBS
+	}
+
+	/** Then a mob comes without anyone wanting it. For all others, someone did something, or there was a mob already. */
+	private static final Set<SpawnReason> BY_THEMSELVES = EnumSet.of(SpawnReason.NATURAL, SpawnReason.JOCKEY, SpawnReason.MOUNT, SpawnReason.SPAWNER,
+			SpawnReason.TRIAL_SPAWNER, SpawnReason.VILLAGE_DEFENSE, SpawnReason.VILLAGE_INVASION, SpawnReason.REINFORCEMENTS, SpawnReason.NETHER_PORTAL,
+			SpawnReason.SILVERFISH_BLOCK, SpawnReason.TRAP, SpawnReason.ENDER_PEARL, SpawnReason.RAID, SpawnReason.PATROL);
+
 	private final ScriptRuntime script;
 	private final Platform platform;
 	private final List<Area> watched = new ArrayList<>();
 	private final List<Area> guarded = new ArrayList<>();
-	private final List<Area> peaceful = new ArrayList<>();
+	private final Map<Rule, List<Area>> ruled = new EnumMap<>(Rule.class);
+	/** The events that these rules listen to already. */
+	private final Set<Class<?>> heard = new HashSet<>();
 	/** The ones that not everyone can go in. */
 	private final List<Area> restricted = new ArrayList<>();
 	/** Where players were when they were still in the right place. */
@@ -63,7 +84,6 @@ final class Areas {
 	final SlowWork biomes;
 	private boolean watches;
 	private boolean guards;
-	private boolean calms;
 
 	Areas(ScriptRuntime script, Platform platform) {
 		this.script = script;
@@ -89,12 +109,13 @@ final class Areas {
 	}
 
 	void forget(Area area) {
-		for (List<Area> areas : List.of(watched, guarded, peaceful, restricted)) areas.remove(area);
+		for (List<Area> areas : List.of(watched, guarded, restricted)) areas.remove(area);
+		ruled.values().forEach(areas -> areas.remove(area));
 	}
 
 	/** The ones that do something by themselves. */
 	int count() {
-		return (int) Stream.of(watched, guarded, peaceful).flatMap(List::stream).distinct().count();
+		return (int) Stream.concat(Stream.of(watched, guarded), ruled.values().stream()).flatMap(List::stream).distinct().count();
 	}
 
 	private void look() {
@@ -102,6 +123,7 @@ final class Areas {
 		// Where the camera of a cutscene goes doesn't count.
 		List<Player> players = platform.players().stream().filter(player -> !Cutscene.isIn(player)).toList();
 		if (!restricted.isEmpty()) players.forEach(this::sendBack);
+		for (Area area : areas) players.forEach(area::rescue);
 		// Out goes first, so that what the next area does to a player stays.
 		for (Area area : areas) players.forEach(area::lookWhoLeft);
 		for (Area area : areas) players.forEach(area::lookWhoEntered);
@@ -131,33 +153,71 @@ final class Areas {
 		return restricted.stream().filter(area -> area.refuses(player, place)).findFirst().orElse(null);
 	}
 
-	void calm(Area area) {
-		if (!peaceful.contains(area)) peaceful.add(area);
-		if (calms) return;
-		calms = true;
-		script.listen(EntityDamageEvent.class, EventPriority.LOWEST, event -> {
-			if (!(event.getEntity() instanceof Player player) || event.getCause() == DamageCause.VOID || event.getCause() == DamageCause.KILL) return;
-			Player attacker = event instanceof EntityDamageByEntityEvent by ? player(by.getDamager()) : null;
-			if (isPeaceful(player) || isPeaceful(attacker)) event.setCancelled(true);
-		});
-		script.listen(FoodLevelChangeEvent.class, EventPriority.LOWEST, event -> {
-			if (event.getFoodLevel() < event.getEntity().getFoodLevel() && isPeaceful(event.getEntity())) event.setCancelled(true);
-		});
-		script.listen(EntityTargetEvent.class, EventPriority.LOWEST, event -> {
-			if (event.getTarget() instanceof Player player && isPeaceful(player)) event.setCancelled(true);
-		});
-		script.listen(CreatureSpawnEvent.class, EventPriority.LOWEST, event -> {
-			boolean isAskedFor = switch (event.getSpawnReason()) {
-				case COMMAND, CUSTOM, SPAWNER_EGG -> true;
-				default -> false;
-			};
-			if (event.getEntity() instanceof Enemy && !isAskedFor && isPeaceful(event.getEntity())) event.setCancelled(true);
+	void add(Area area, Rule... rules) {
+		for (Rule rule : rules) {
+			List<Area> areas = ruled.computeIfAbsent(rule, _ -> new ArrayList<>());
+			if (!areas.contains(area)) areas.add(area);
+			switch (rule) {
+				case NO_DAMAGE, NO_FALL_DAMAGE, NO_PVP, NO_VOID -> cancel(EntityDamageEvent.class, this::isHarmless);
+				case NO_HUNGER -> cancel(FoodLevelChangeEvent.class, event -> event.getFoodLevel() < event.getEntity().getFoodLevel()
+						&& has(Rule.NO_HUNGER, event.getEntity()));
+				case NO_TARGETS -> cancel(EntityTargetEvent.class, event -> event.getTarget() instanceof Player player && has(Rule.NO_TARGETS, player));
+				case NO_MONSTERS, NO_MOBS -> cancel(CreatureSpawnEvent.class, event -> isUnwanted(event.getEntity(), event.getSpawnReason()));
+			}
+			boolean isAboutMobs = rule == Rule.NO_MONSTERS || rule == Rule.NO_MOBS;
+			if (isAboutMobs && heard.add(ChunkLoadEvent.class)) script.listen(ChunkLoadEvent.class, EventPriority.MONITOR, this::lookAtNew);
+		}
+	}
+
+	/** First of all, so that other code sees that it's cancelled, and can allow it again. */
+	private <E extends Event & Cancellable> void cancel(Class<E> type, Predicate<E> isForbidden) {
+		if (!heard.add(type)) return;
+		script.listen(type, EventPriority.LOWEST, event -> {
+			if (isForbidden.test(event)) event.setCancelled(true);
 		});
 	}
 
 	/** @param who may be null */
-	private boolean isPeaceful(Entity who) {
-		return who != null && peaceful.stream().anyMatch(area -> area.contains(who));
+	private boolean has(Rule rule, Entity who) {
+		return who != null && ruled.getOrDefault(rule, List.of()).stream().anyMatch(area -> area.contains(who));
+	}
+
+	private boolean isHarmless(EntityDamageEvent event) {
+		if (!(event.getEntity() instanceof Player player) || event.getCause() == DamageCause.KILL) return false;
+		if (event.getCause() == DamageCause.VOID) return has(Rule.NO_VOID, player);
+		if (event.getCause() == DamageCause.FALL && has(Rule.NO_FALL_DAMAGE, player)) return true;
+		Player attacker = event instanceof EntityDamageByEntityEvent by ? attacker(by) : null;
+		return has(Rule.NO_DAMAGE, player) || has(Rule.NO_DAMAGE, attacker)
+				|| attacker != null && !attacker.equals(player) && (has(Rule.NO_PVP, player) || has(Rule.NO_PVP, attacker));
+	}
+
+	/** Also the one who lit the TNT. */
+	private static Player attacker(EntityDamageByEntityEvent event) {
+		Player player = player(event.getDamager());
+		return player == null && event.getDamageSource().getCausingEntity() instanceof Player behind ? behind : player;
+	}
+
+	private boolean isUnwanted(Entity mob, SpawnReason reason) {
+		// The ones that a script made up are there because it wants them.
+		if (BY_THEMSELVES.contains(reason) && has(Rule.NO_MOBS, mob) && !ScriptMob.ALL.isMarked(mob.getPersistentDataContainer())) return true;
+		return switch (reason) {
+			case COMMAND, CUSTOM, SPAWNER_EGG -> false;
+			default -> mob instanceof Enemy && has(Rule.NO_MONSTERS, mob);
+		};
+	}
+
+	/** Some mobs come together with a new part of the world, and nobody hears about them. */
+	private void lookAtNew(ChunkLoadEvent event) {
+		if (!event.isNewChunk()) return;
+		Chunk chunk = event.getChunk();
+		if (Stream.of(Rule.NO_MONSTERS, Rule.NO_MOBS).flatMap(rule -> ruled.getOrDefault(rule, List.of()).stream())
+				.noneMatch(area -> area.world.equals(chunk.getWorld()))) return;
+		script.later("area", 1, () -> {
+			if (!chunk.isLoaded()) return;
+			for (Entity entity : chunk.getEntities()) {
+				if (entity instanceof Mob && !Spot.isWanted(entity) && isUnwanted(entity, SpawnReason.NATURAL)) entity.remove();
+			}
+		});
 	}
 
 	void guard(Area area) {

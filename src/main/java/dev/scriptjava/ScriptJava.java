@@ -88,7 +88,6 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		vscode = new VsCode(new VsCodeFolder(Path.of("").toAbsolutePath(), getDataPath().toAbsolutePath(), getFile().toPath().toAbsolutePath(), compiler::jars,
 				getPluginMeta().getVersion(), System.getProperty("os.name"), System.getProperty("os.arch"), VsCodeFolder.DOWNLOADS),
 				platform, settings, VsCode::freeMemory, ProcessBuilder::start, new ServerAddress(InetAddress::getAllByName, ServerAddress.WEBSITE));
-		getCommand("script").setExecutor(new AdminCommand(scripts, platform, settings, this::saveVariables, vscode::run, getDataPath()));
 		getServer().getPluginManager().registerEvents(this, this);
 		getServer().getPluginManager().registerEvents(new BlockVariables(code -> getServer().getScheduler().runTask(this, code)), this);
 		getServer().getPluginManager().registerEvents(new Worlds(), this);
@@ -109,9 +108,14 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		});
 		delivery = new PackDelivery(pack, pages, settings, getLogger()::warning);
 		getServer().getPluginManager().registerEvents(delivery, this);
+		getCommand("script").setExecutor(new AdminCommand(scripts, platform, settings, this::saveVariables, vscode::run,
+				new PackCommand(platform, settings, pack, pages, delivery)::run, getDataPath()));
 		readPack();
 		settings.whenRead(this::readPack);
-		blocks.whenNew(this::readPack);
+		// Not like above: nobody waits for it, and with many files it takes a while.
+		blocks.whenNew(() -> getServer().getScheduler().runTaskAsynchronously(this, () -> {
+			if (pack.read() && isEnabled()) getServer().getScheduler().runTask(this, this::showPack);
+		}));
 		NewVersion newVersion = new NewVersion(platform, settings, NewVersion::fromHangar);
 		getServer().getPluginManager().registerEvents(newVersion, this);
 		// For when the server is running already and that event is over.

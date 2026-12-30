@@ -332,6 +332,110 @@ public class Shop extends Script {
 }
 ```
 
+## Auction.java
+
+<!-- search: auction house ah market sell buy trade offer player shop price bazaar marketplace -->
+
+Players sell things to each other for [money](players.md#money). `/auction 100` offers what you hold for $100, and `/auction` shows all offers. A click on one buys it, and a click on your own takes it back. After two days nobody can buy it any more, but it waits there until you take it back.
+
+```java
+public class Auction extends Script {
+	private record Offer(long number, UUID seller, String name, ItemStack item, int price, Instant end) {}
+
+	private final int most = setting("most", 5, "How many offers a player can have");
+	private final long time = ticks(setting("time", "2d", "How long others can buy something"));
+
+	/** The newest one is first. They're also in the variables, for after a restart. */
+	private final List<Offer> offers = new ArrayList<>();
+
+	@Override
+	public void load() {
+		for (String number : vars.keys("auction.offers")) offers.add(vars.get("auction.offers." + number, Offer.class));
+		offers.sort(Comparator.comparing(Offer::number).reversed());
+
+		playerCommand("auction", "[price:amount]", (player, args) -> {
+			if (args.has("price")) sell(player, args.number("price"));
+			else show(player);
+		}).aliases("ah");
+
+		on(PlayerJoinEvent.class, event -> {
+			PlayerVariables own = vars.of(event.getPlayer());
+			if (!own.has("auction.sold")) return;
+			send(event.getPlayer(), "<green>You sold things for " + money(own.getLong("auction.sold")) + " while you were away.");
+			own.delete("auction.sold");
+		});
+	}
+
+	private void sell(Player player, int price) {
+		ItemStack item = player.getInventory().getItemInMainHand();
+		if (item.isEmpty() || player.getGameMode() == GameMode.CREATIVE) {
+			send(player, "<red>Take what you want to sell in your hand. It doesn't work in creative mode.");
+			return;
+		}
+		if (offers.stream().filter(offer -> isFrom(player, offer)).count() >= most) {
+			send(player, "<red>You can't have more than " + most + " offers.");
+			return;
+		}
+		Instant end = Instant.now().plusMillis(time * 50); // A tick has 50 milliseconds
+		Offer offer = new Offer(vars.add("auction.count", 1), player.getUniqueId(), player.getName(), item.clone(), price, end);
+		vars.set("auction.offers." + offer.number(), offer);
+		offers.addFirst(offer);
+		player.getInventory().setItemInMainHand(null);
+		send(player, "<green>Others can buy it for " + money(price) + " now.");
+	}
+
+	private void show(Player player) {
+		List<Offer> shown = new ArrayList<>();
+		for (Offer offer : offers) {
+			if (offer.end().isAfter(Instant.now())) shown.add(offer);
+			else if (isFrom(player, offer)) shown.addFirst(offer); // Only its seller still sees it
+		}
+		menu("<gold>Auction", 6)
+				.item(49, item(Material.GOLD_INGOT, "<gold>Do you want to sell something?", "<gray>Take it in your hand and type <white>/auction 100"))
+				.list(shown, offer -> icon(player, offer), this::click)
+				.open(player);
+	}
+
+	/** The item itself, with three more lines below. */
+	private ItemStack icon(Player player, Offer offer) {
+		long left = Duration.between(Instant.now(), offer.end()).toMillis() / 50;
+		List<Component> lines = new ArrayList<>();
+		if (offer.item().lore() != null) lines.addAll(offer.item().lore());
+		lines.add(text("<!i><gold>" + money(offer.price()) + " <gray>from " + offer.name()));
+		lines.add(text(left > 0 ? "<!i><gray>" + timeText(left) + " left" : "<!i><red>Nobody bought it"));
+		lines.add(text(isFrom(player, offer) ? "<!i><yellow>Click to take it back" : "<!i><yellow>Click to buy it"));
+		ItemStack icon = offer.item().clone();
+		icon.lore(lines);
+		return icon;
+	}
+
+	private void click(Player player, Offer offer) {
+		player.closeInventory(); // Else a double click would also buy the next one
+		boolean isOwn = isFrom(player, offer);
+		OfflinePlayer seller = Bukkit.getOfflinePlayer(offer.seller());
+		String price = money(offer.price());
+		if (!offers.contains(offer) || !isOwn && offer.end().isBefore(Instant.now())) {
+			send(player, "<red>It's gone already.");
+		} else if (player.getInventory().firstEmpty() == -1) {
+			send(player, "<red>You have no room for it.");
+		} else if (!isOwn && !money(player).pay(seller, offer.price())) {
+			send(player, "<red>You don't have " + price + ".");
+		} else {
+			offers.remove(offer);
+			vars.delete("auction.offers." + offer.number());
+			player.getInventory().setItem(player.getInventory().firstEmpty(), offer.item());
+			send(player, isOwn ? "<green>You have it back." : "<green>You bought it for " + price + ".");
+			if (!isOwn && seller.isOnline()) send(seller.getPlayer(), "<green>" + player.getName() + " bought something from you for " + price + ".");
+			else if (!isOwn) vars.of(seller).add("auction.sold", offer.price());
+		}
+	}
+
+	private boolean isFrom(Player player, Offer offer) {
+		return offer.seller().equals(player.getUniqueId());
+	}
+}
+```
+
 ## Kit.java
 
 <!-- search: kit daily reward cooldown day starter items -->
@@ -1023,6 +1127,116 @@ public class Combat extends Script {
 }
 ```
 
+## Graves.java
+
+<!-- search: grave tombstone gravestone death die corpse chest keep inventory items lost xp drops -->
+
+When someone dies, their things and XP wait in a grave at that place, and the chat says where it is. For 10 minutes only they can open it, with a click. After that everyone can for 10 more, and then the things drop there. Nobody can break it.
+
+```java
+public class Graves extends Script {
+	private record Grave(UUID owner, String name, Location place, List<ItemStack> items, int xp) {}
+
+	private final long ownerTime = ticks(setting("owner", "10m", "How long only its owner can open a grave"));
+	private final long everyoneTime = ticks(setting("everyone", "10m", "How long everyone can open it after that. Then the things drop"));
+
+	@Override
+	public void load() {
+		// A moment later, because other scripts may still have to load their worlds
+		later(1, () -> vars.keys("graves").forEach(this::show));
+
+		// Late, because other scripts can change what drops
+		on(PlayerDeathEvent.class, EventPriority.HIGHEST, event -> {
+			if (event.isCancelled() || event.getKeepInventory()) return;
+			Player player = event.getPlayer();
+			int xp = event.getKeepLevel() ? 0 : player.calculateTotalExperiencePoints();
+			if (event.getDrops().isEmpty() && xp == 0) return;
+
+			Location place = findPlace(player);
+			String id = idOf(place.getBlock());
+			vars.set("graves." + id, new Grave(player.getUniqueId(), player.getName(), place, event.getDrops(), xp));
+			event.getDrops().clear();
+			event.setDroppedExp(0);
+			show(id);
+			send(player, "<yellow>Your things are in a grave at " + id + ".");
+		});
+	}
+
+	/** Like "12 64 -30 in world". There's never more than one grave at a block. */
+	private String idOf(Block block) {
+		return block.getX() + " " + block.getY() + " " + block.getZ() + " in " + block.getWorld().getName().replace('.', '_');
+	}
+
+	/** On the ground, above lava, and in the void at the spawn of the world. */
+	private Location findPlace(Player player) {
+		World world = player.getWorld();
+		Block block = player.getLocation().getBlock();
+		while (block.isEmpty() && block.getRelative(BlockFace.DOWN).isEmpty() && block.getY() >= world.getMinHeight()) {
+			block = block.getRelative(BlockFace.DOWN);
+		}
+		if (block.getY() < world.getMinHeight()) block = world.getSpawnLocation().getBlock();
+		Block top = block;
+		while (top.getType() == Material.LAVA) top = top.getRelative(BlockFace.UP);
+		if (top.isEmpty()) block = top;
+		// Not in a wall, and not in another grave
+		while (block.getType().isOccluding() || vars.has("graves." + idOf(block))) block = block.getRelative(BlockFace.UP);
+
+		Location place = block.getLocation().add(0.5, 0, 0.5);
+		if (block.equals(player.getLocation().getBlock())) place.setY(player.getY()); // Also on a slab or a carpet
+		return place;
+	}
+
+	/** Puts a grave in the world. Its things stay in the variables, so nobody can break it. */
+	private void show(String id) {
+		Grave grave = vars.get("graves." + id, Grave.class);
+		Location place = grave.place();
+		List<Npc> npcs = new ArrayList<>();
+		if (place != null) { // Else its world isn't there any more
+			npcs.add(npc(place.clone().add(0, 0.5, 0), "", ItemDisplay.class,
+					display -> display.setItemStack(head(Bukkit.getOfflinePlayer(grave.owner()), ""))));
+			// Nobody can click on the head itself, but on an invisible box around it
+			npcs.add(npc(place, "", Interaction.class).onClick(player -> open(player, id, grave)));
+		}
+
+		every(ticks(5), timer -> {
+			Player owner = Bukkit.getPlayer(grave.owner());
+			if (!vars.has("graves." + id)) { // It's empty
+				npcs.forEach(Npc::remove);
+				timer.cancel();
+			} else if (place == null || !place.isWorldLoaded()) { // Then the owner gets everything right away
+				if (owner != null && !owner.isDead()) open(owner, id, grave);
+			} else {
+				long left = ownerTime + everyoneTime - vars.add("graves." + id + ".age", 5);
+				npcs.getFirst().name("<yellow>" + grave.name() + "'s grave <gray>(" + timeText(left) + ")");
+				if (left <= 0 && place.isChunkLoaded()) drop(id, grave);
+			}
+		});
+	}
+
+	private void open(Player player, String id, Grave grave) {
+		if (!vars.has("graves." + id)) return; // Someone was faster
+		long wait = ownerTime - vars.getLong("graves." + id + ".age");
+		if (wait > 0 && !player.getUniqueId().equals(grave.owner())) {
+			actionBar(player, "<red>This is " + grave.name() + "'s grave. You can open it in " + timeText(wait) + ".");
+			return;
+		}
+		vars.delete("graves." + id);
+		player.giveExp(grave.xp());
+		for (ItemStack item : grave.items()) {
+			// What doesn't fit falls to the ground
+			player.getInventory().addItem(item).values().forEach(left -> player.getWorld().dropItem(player.getLocation(), left));
+		}
+	}
+
+	private void drop(String id, Grave grave) {
+		vars.delete("graves." + id);
+		Location middle = grave.place().clone().add(0, 0.5, 0);
+		for (ItemStack item : grave.items()) middle.getWorld().dropItemNaturally(middle, item);
+		if (grave.xp() > 0) middle.getWorld().spawn(middle, ExperienceOrb.class, orb -> orb.setExperience(grave.xp()));
+	}
+}
+```
+
 ## Sidebar.java
 
 <!-- search: scoreboard sidebar board lines objective score kills ping toggle -->
@@ -1570,6 +1784,75 @@ public class JumpPads extends Script {
 		player.setVelocity(way);
 		sound(player.getLocation(), Sound.ENTITY_BREEZE_JUMP);
 		flying.add(player);
+	}
+}
+```
+
+## Generators.java
+
+<!-- search: generator gens machine tycoon automatic make produce coal iron gold diamond upgrade level own block every light -->
+
+[Blocks of its own](blocks.md#machines-and-plants) that make something all the time, as long as a player is near. You can craft the first one, and it makes coal. Right click it, and for 32 coal it makes iron. After that come gold and diamonds.
+
+```java
+public class Generators extends Script {
+	/** What a generator of each level makes. */
+	private static final List<Material> MAKES = List.of(Material.COAL, Material.IRON_INGOT, Material.GOLD_INGOT, Material.DIAMOND);
+
+	private final int price = setting("price", 32, "How many of its things a generator needs for the next level");
+	private final double pause = setting("seconds", 5.0, "How long it takes to make one thing");
+
+	private final List<ScriptBlock> levels = new ArrayList<>();
+
+	@Override
+	public void load() {
+		// These pictures are from Minecraft itself, so it doesn't need any files
+		add("minecraft:coal_block");
+		add("minecraft:iron_block");
+		add("minecraft:gold_block");
+		add("minecraft:diamond_block");
+
+		recipe(levels.getFirst().item(), "SSS", "CFC", "SSS")
+				.with('S', Material.SMOOTH_STONE)
+				.with('C', Material.COAL_BLOCK)
+				.with('F', Material.FURNACE);
+	}
+
+	private void add(String top) {
+		int level = levels.size();
+		Material makes = MAKES.get(level);
+		levels.add(customBlock("generator_" + (level + 1), "minecraft:blast_furnace_side", "<gold>Generator", "<gray>Level " + (level + 1))
+				.top(top)
+				.like(Material.BLAST_FURNACE)
+				.light(6)
+				.every(seconds(pause), block -> {
+					Location above = block.getLocation().add(0.5, 1.2, 0.5);
+					// Without a speed, it doesn't jump away
+					block.getWorld().dropItem(above, ItemStack.of(makes)).setVelocity(new Vector());
+					particles(Particle.SMOKE, above);
+				})
+				.onClick((player, block) -> upgrade(player, block, level)));
+	}
+
+	private void upgrade(Player player, Block block, int level) {
+		if (level + 1 == levels.size()) {
+			send(player, "<yellow>This one can't get any better.");
+			return;
+		}
+		ItemStack cost = ItemStack.of(MAKES.get(level), price);
+		if (!player.getInventory().containsAtLeast(cost, price)) {
+			send(player, "<red>The next level costs " + price + " " + name(MAKES.get(level)) + ".");
+			return;
+		}
+		player.getInventory().removeItem(cost);
+		levels.get(level + 1).place(block);
+		send(player, "<green>Now it makes " + name(MAKES.get(level + 1)) + "!");
+		sound(player, Sound.BLOCK_ANVIL_USE);
+	}
+
+	/** In the language of the player who reads it. */
+	private String name(Material item) {
+		return "<lang:" + item.translationKey() + ">";
 	}
 }
 ```

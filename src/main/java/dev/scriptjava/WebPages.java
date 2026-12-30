@@ -21,6 +21,8 @@ final class WebPages {
 	private static final String FONT = "monocraft.woff2";
 	/** A game can send anything. */
 	private static final Pattern NORMAL_NAME = Pattern.compile("[A-Za-z0-9._:-]+");
+	/** Like "play.example.com", without a port or anything else. */
+	private static final Pattern HOST_ONLY = Pattern.compile("[^:/]+|\\[[^/]*]");
 	private static final int CLOSED = -1;
 
 	/** For scripts. Null when the plugin isn't on. */
@@ -34,6 +36,8 @@ final class WebPages {
 	private final WebPort port = new WebPort(this::open);
 	/** Which one is open. 0 is the one of the game. */
 	private int opened = CLOSED;
+	/** Why it isn't open, or null. */
+	private String problem;
 
 	WebPages(PackFolder folder, Websites websites, Settings settings, int gamePort, Consumer<String> log) {
 		this.folder = folder;
@@ -49,15 +53,27 @@ final class WebPages {
 		int wanted = hasNothing ? CLOSED : settings.webPort() == gamePort ? 0 : settings.webPort();
 		if (wanted == opened) return;
 		close();
+		problem = null;
 		try {
 			if (wanted == 0) port.openOnGamePort();
 			else if (wanted != CLOSED) port.openOwn(wanted);
 			opened = wanted;
 		} catch (ReflectiveOperationException e) {
-			log.accept("The port of the game can't have web pages or the resource pack on this server. Set web-port in config.yml to another port that players can reach.");
+			problem = "The port of the game can't have web pages or the resource pack on this server. Set web-port in config.yml to another port that players can reach.";
 		} catch (Exception e) {
-			log.accept("Can't open the port " + wanted + " (" + Variables.reason(e) + "). Set web-port in config.yml to another one.");
+			problem = "Can't open the port " + wanted + " (" + Variables.reason(e) + "). Set web-port in config.yml to another one.";
 		}
+		if (problem != null) log.accept(problem);
+	}
+
+	/** Why the port isn't open, or null. */
+	String problem() {
+		return problem;
+	}
+
+	/** The one that's open, or that would be. */
+	int usedPort() {
+		return settings.webPort() == 0 ? gamePort : settings.webPort();
 	}
 
 	void close() {
@@ -72,7 +88,9 @@ final class WebPages {
 	 * @return null when nobody knows it
 	 */
 	String address(InetSocketAddress joined) {
-		if (!settings.webAddress().isEmpty()) return withStart(settings.webAddress());
+		String own = settings.webAddress();
+		// Browsers think that it's port 80 when there's none, and nobody means that one here.
+		if (!own.isEmpty()) return withStart(own) + (HOST_ONLY.matcher(own).matches() ? ":" + usedPort() : "");
 		String host = host(joined);
 		return host == null ? null : "http://" + host + ":" + (settings.webPort() == 0 ? joined.getPort() : settings.webPort());
 	}

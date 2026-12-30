@@ -5,7 +5,10 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.GameMode;
 import org.bukkit.GameRules;
 import org.bukkit.Location;
@@ -218,6 +221,36 @@ final class BukkitBlocks implements OwnBlocks.Game {
 		BlockData data = block.createBlockData();
 		return block.getHardness() >= 0 && !HEAVY.contains(block) && data.getPistonMoveReaction() != PistonMoveReaction.BLOCK
 				&& !(data.createBlockState() instanceof TileState);
+	}
+
+	@Override
+	public void find(Chunk chunk, Set<String> kinds, BiConsumer<Block, String> code) {
+		// Most parts of a world have none, and this says so quickly. It can also be one that was there before.
+		if (kinds.stream().map(this::data).noneMatch(chunk::contains)) return;
+		int bottom = chunk.getWorld().getMinHeight();
+		ChunkSnapshot blocks = chunk.getChunkSnapshot(false, false, false);
+		for (int i = 0; i < (chunk.getWorld().getMaxHeight() - bottom) / 16; i++) {
+			if (blocks.isSectionEmpty(i)) continue;
+			for (int y = bottom + i * 16; y < bottom + i * 16 + 16; y++) {
+				for (int x = 0; x < 16; x++) {
+					for (int z = 0; z < 16; z++) {
+						if (!OwnBlocks.isMushroom(blocks.getBlockType(x, y, z))) continue;
+						String kind = blocks.getBlockData(x, y, z).getAsString();
+						if (kinds.contains(kind)) code.accept(chunk.getBlock(x, y, z), kind);
+					}
+				}
+			}
+		}
+	}
+
+	@Override
+	public boolean isAwake(Block block) {
+		return block.getChunk().getLoadLevel() == Chunk.LoadLevel.ENTITY_TICKING;
+	}
+
+	@Override
+	public boolean letsLightThrough(Block block) {
+		return !block.getType().isOccluding();
 	}
 
 	@Override

@@ -41,7 +41,7 @@ public final class ScriptBiome {
 
 	private enum Weather { RAIN, SNOW, DRY }
 
-	private final ScriptRuntime script;
+	final ScriptRuntime script;
 	final String name;
 	private final NamespacedKey key;
 	/** The file of Minecraft for the biome that it's like. Null for the plains. */
@@ -259,10 +259,6 @@ public final class ScriptBiome {
 		// When it isn't loaded, the world only says which biome it would have.
 		world.getChunkAt(place.getBlockX() >> 4, place.getBlockZ() >> 4);
 		return world.getBiome(place).getKey().equals(key);
-	}
-
-	boolean isFrom(ScriptRuntime script) {
-		return this.script == script;
 	}
 
 	/**

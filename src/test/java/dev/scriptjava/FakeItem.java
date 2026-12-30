@@ -46,6 +46,11 @@ public class FakeItem extends ItemStack {
 	}
 
 	@Override
+	public int getMaxStackSize() {
+		return 64;
+	}
+
+	@Override
 	public Material getType() {
 		return type;
 	}

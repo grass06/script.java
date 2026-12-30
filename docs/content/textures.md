@@ -170,6 +170,19 @@ These are in [`config.yml`](start.md#settings):
 |---|---|
 | `pack-required` | With `true`, nobody can play without the resource pack. |
 | `web-port` | With `0`, it comes from the port of the game. With another number it comes from that port, and your host has to open it. [Your own web pages](server.md#your-own-web-pages) are there too. |
-| `web-address` | Where the server can be reached, like `play.example.com:25565`. You only need it when players join somewhere else, for example with a proxy like Velocity. |
+| `web-address` | Where the server can be reached, like `play.example.com:25570`. You only need it when players join somewhere else, or when your host shows another number for the port. Without a number, it's the one of `web-port`. |
 
-What the game asks is `pack.question` in [`texts.yml`](start.md#your-own-language). When a download doesn't work, the console says what to change.
+What the game asks is `pack.question` in [`texts.yml`](start.md#your-own-language).
+
+## when it doesn't arrive
+
+<!-- search: /script pack resource pack doesnt work purple black missing texture failed download host port allocation closed pterodactyl shared hosting ddos protection web-port web-address declined -->
+
+`/script pack` shows who has the resource pack and who doesn't, and the link where games download it. The server also tries that link itself, and when it doesn't work, it says what to do.
+
+- Many hosts only let the game through on its port. Then the resource pack needs a port of its own: add a second one on the website of your host, and write its number in `web-port`.
+- When your host shows another number for that port, players need that one. Write it in `web-address`, like `play.example.com:30123`.
+- When players join through a proxy like Velocity, write in `web-address` where the server itself can be reached.
+- Someone who said no once isn't asked again. They can change it in their list of servers: click on Edit, and turn on the resource packs.
+
+Use `/script reload all` after you change something in `config.yml`.

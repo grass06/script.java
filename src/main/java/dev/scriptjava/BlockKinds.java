@@ -6,6 +6,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -22,8 +23,16 @@ import org.yaml.snakeyaml.error.YAMLException;
  * file blocks.yml remembers who has which kind, because that's all that a world knows about them.
  */
 final class BlockKinds {
-	/** The names of its pictures. All but the side can be null, and then it's like another one. A 3D model is always alone. */
-	record Look(String side, String top, String bottom, String front) {
+	/**
+	 * The names of its pictures. All but the side can be null, and then it's like another one. A 3D model is always alone.
+	 *
+	 * @param isTurned whether each one in the world is turned another way
+	 */
+	record Look(String side, String top, String bottom, String front, boolean isTurned) {
+		Look(String side, String top, String bottom, String front) {
+			this(side, top, bottom, front, false);
+		}
+
 		static boolean isModel(String name) {
 			return name != null && PackFolder.ending(name).equals("json");
 		}
@@ -43,7 +52,7 @@ final class BlockKinds {
 
 	/** All kinds that own blocks can use. The last ones only come when someone builds with mushroom blocks. */
 	static final List<String> FREE = free();
-	private static final String PLACE = "plugins/script.java/blocks.yml";
+	static final String PLACE = "plugins/script.java/blocks.yml";
 	private static final String HEADER = """
 			# The own blocks of scripts. Minecraft can't have new blocks, so each one is a kind of giant mushroom block that nothing else uses,
 			# or a barrier when it has a 3D model.
@@ -88,10 +97,17 @@ final class BlockKinds {
 		Map<String, Known> read = new LinkedHashMap<>();
 		try {
 			List<String> left = new ArrayList<>(FREE);
-			PlainData.fromYaml(Files.readString(file)).forEach((name, about) -> {
+			String text = Files.readString(file);
+			if (text.isBlank()) {
+				// Nobody writes it like that. It can happen when the power goes out.
+				problem = PLACE + " is empty, but it has to say which block in your worlds is which. Put one from a backup there, and restart the server."
+						+ " Only delete it when you have no backup, because then your blocks can turn into each other.";
+				return;
+			}
+			PlainData.fromYaml(text).forEach((name, about) -> {
 				if (!(about instanceof Map<?, ?> parts) || !(parts.get("kinds") instanceof List<?> written)) return;
 				List<String> kinds = written.stream().map(String::valueOf).filter(left::remove).toList();
-				Look look = look(parts.get("pictures"));
+				Look look = look(parts.get("pictures"), Boolean.TRUE.equals(parts.get("turned")));
 				if (!kinds.isEmpty() || look.isModel()) read.put(String.valueOf(name), new Known(String.valueOf(name), kinds, look));
 			});
 		} catch (IOException | YAMLException e) {
@@ -101,9 +117,9 @@ final class BlockKinds {
 		use(read);
 	}
 
-	private static Look look(Object pictures) {
+	private static Look look(Object pictures, boolean isTurned) {
 		Map<?, ?> names = pictures instanceof Map<?, ?> map ? map : Map.of();
-		return new Look(text(names.get("side")), text(names.get("top")), text(names.get("bottom")), text(names.get("front")));
+		return new Look(text(names.get("side")), text(names.get("top")), text(names.get("bottom")), text(names.get("front")), isTurned);
 	}
 
 	private static String text(Object name) {
@@ -124,12 +140,24 @@ final class BlockKinds {
 
 	/** Which one a kind stands for, like "minecraft:red_mushroom_block[down=true,...]", or null. */
 	Known at(String kind) {
+		// Then it's one of someone, but nobody knows of whom.
+		if (problem != null && FREE.contains(kind)) return new Known("?", List.of(kind), null);
 		return byKind.get(kind);
+	}
+
+	/** Whether nobody knows which block is which until someone repairs the file. */
+	boolean isBroken() {
+		return problem != null;
 	}
 
 	/** Also the ones that no script has any more, because they can still be in a world. */
 	Collection<Known> all() {
 		return known.values();
+	}
+
+	/** How many kinds nobody has yet. */
+	int left() {
+		return FREE.size() - byKind.size();
 	}
 
 	/**
@@ -174,10 +202,13 @@ final class BlockKinds {
 			Map<String, Object> parts = new LinkedHashMap<>();
 			parts.put("kinds", block.kinds);
 			parts.put("pictures", pictures);
+			if (block.look.isTurned) parts.put("turned", true);
 			written.put(name, parts);
 		});
 		Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-		Files.writeString(temporary, HEADER + PlainData.toYaml(written));
+		// Without DSYNC, it can still be empty when the power goes out right after this.
+		Files.writeString(temporary, HEADER + PlainData.toYaml(written), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+				StandardOpenOption.WRITE, StandardOpenOption.DSYNC);
 		try {
 			Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE);
 		} catch (AtomicMoveNotSupportedException e) {

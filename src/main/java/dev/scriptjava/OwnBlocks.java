@@ -10,17 +10,25 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.stream.Stream;
+import org.bukkit.Chunk;
 import org.bukkit.ExplosionResult;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -28,24 +36,30 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockIgniteEvent.IgniteCause;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.structure.Structure;
 import org.bukkit.util.BlockVector;
-import org.bukkit.util.BoundingBox;
-import org.bukkit.util.Vector;
 
 /**
  * The blocks of all scripts. The server thinks that they're mushroom blocks, so everything that's different about them is here: how
@@ -106,6 +120,14 @@ final class OwnBlocks {
 
 		/** Lets a player hold this item after a click with the middle mouse button. */
 		void pick(PlayerPickBlockEvent event, ItemStack item);
+
+		/** Goes through the blocks in a part of a world that are one of these kinds. */
+		void find(Chunk chunk, Set<String> kinds, BiConsumer<Block, String> code);
+
+		/** Whether something happens there, like in a furnace. That's only near players. */
+		boolean isAwake(Block block);
+
+		boolean letsLightThrough(Block block);
 	}
 
 	/** One in a file of {@link Area#save}. */
@@ -120,8 +142,9 @@ final class OwnBlocks {
 
 	/** In the order of the kinds of a block. */
 	static final List<BlockFace> FRONTS = List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST);
-	/** No explosion of Minecraft breaks a block with more than this. Obsidian has 1200, and stone 6. */
-	private static final float TOUGH = 100;
+	/** How strong a TNT is. */
+	private static final float TNT = 4;
+	private static final List<BlockFace> SIDES = List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN);
 	/** Paper forgets what it was told when someone reloads its settings. */
 	private static final int REMIND_TICKS = 20;
 	/** A player's game tries both hands within this time, in milliseconds. */
@@ -133,6 +156,9 @@ final class OwnBlocks {
 	final Marks<ScriptBlock> all = new Marks<>("block");
 	/** The ones with a 3D model. */
 	final ModelBlocks models;
+	/** The ones that do something by themselves. */
+	final PlacedBlocks placed;
+	final BlockLights lights;
 	private final Platform platform;
 	private final BlockKinds kinds;
 	private final Game game;
@@ -147,18 +173,23 @@ final class OwnBlocks {
 	private final Map<Player, Long> lastClicks = new HashMap<>();
 	/** Which blocks players stand on. */
 	private final Map<Player, Block> standing = new HashMap<>();
+	/** What explodes now, and how strong it is. */
+	private UUID exploding;
+	private float power;
 
 	OwnBlocks(Platform platform, BlockKinds kinds, Game game) {
 		this.platform = platform;
 		this.kinds = kinds;
 		this.game = game;
 		models = new ModelBlocks(platform, all::named);
+		placed = new PlacedBlocks(platform, this, game);
+		lights = new BlockLights(platform, this, game);
 	}
 
 	/** When the server starts: the blocks in the worlds are there before any script is. */
 	void read() {
 		kinds.read();
-		if (!known().isEmpty()) start();
+		if (!known().isEmpty() || kinds.isBroken()) start();
 	}
 
 	/** When the plugin stops. */
@@ -169,6 +200,14 @@ final class OwnBlocks {
 	/** Also the ones that no script has now. */
 	Collection<Known> known() {
 		return kinds.all();
+	}
+
+	/** Says how many more there can be. */
+	String room() {
+		List<String> old = known().stream().filter(block -> !block.kinds().isEmpty() && all.named(block.name()) == null).map(Known::name).toList();
+		return "There's room for " + kinds.left() + " more, and for as many as you like with a 3D model."
+				+ (old.isEmpty() ? "" : " No script has " + Plural.list(old, "or") + " any more, but the worlds still know " + (old.size() == 1 ? "it" : "them")
+				+ ". To make room, stop the server and delete " + (old.size() == 1 ? "it" : "them") + " in " + BlockKinds.PLACE + ".");
 	}
 
 	/** Runs the code when one is new or looks different. */
@@ -191,6 +230,7 @@ final class OwnBlocks {
 			kinds(block);
 			models.check(block.name);
 		});
+		placed.lookAgain();
 	}
 
 	/** The first one looks to the north, and the next ones to the east, the south and the west. */
@@ -236,9 +276,24 @@ final class OwnBlocks {
 	/** Turns a block of a world into an own one. */
 	void put(ScriptBlock block, Block place, BlockFace front) {
 		BlockData data = real(block, front);
+		Known before = knownAt(place);
+		if (before == null || !before.name().equals(block.name)) BlockVariables.forget(place);
 		if (block.look().isModel()) models.put(place, model(block, front));
-		place.setBlockData(data);
+		BlockVariables.keep(place, () -> place.setBlockData(data));
 		models.check(place);
+		placed.add(place, block);
+	}
+
+	/**
+	 * When a block has a 3D model now, the ones that are still in the world as mushroom blocks get it too.
+	 *
+	 * @return which one of a script it is, or null
+	 */
+	ScriptBlock renew(Block block, String kind) {
+		Known known = kinds.at(kind);
+		ScriptBlock own = running(known);
+		if (own != null && own.look().isModel()) put(own, block, FRONTS.get(known.kinds().indexOf(kind)));
+		return own;
 	}
 
 	/** Like the other one, in a part of a world that's still being made. The place there is how many blocks away from the spot it is. */
@@ -269,11 +324,12 @@ final class OwnBlocks {
 		return found;
 	}
 
-	private static boolean isMushroom(Material type) {
+	static boolean isMushroom(Material type) {
 		return type == Material.RED_MUSHROOM_BLOCK || type == Material.BROWN_MUSHROOM_BLOCK || type == Material.MUSHROOM_STEM;
 	}
 
-	private Known knownAt(Block block) {
+	/** Also when no script has it now. Null for a normal block. */
+	Known knownAt(Block block) {
 		Material type = block.getType();
 		return ModelBlocks.isInvisible(type) ? knownModel(models.at(block)) : isMushroom(type) ? kinds.at(block.getBlockData().getAsString()) : null;
 	}
@@ -285,7 +341,8 @@ final class OwnBlocks {
 		return known != null ? known : new Known(name, List.of(), null);
 	}
 
-	private ScriptBlock running(Known known) {
+	/** Null when no script has it now, or when it's null. */
+	ScriptBlock running(Known known) {
 		return known == null ? null : all.named(known.name());
 	}
 
@@ -306,15 +363,38 @@ final class OwnBlocks {
 		platform.runTimer(1, 1, () -> platform.players().forEach(player -> changeSpeed(player, game.target(player))));
 		platform.loadedChunks().forEach(models::read);
 		platform.runTimer(1, 1, models::check);
-		listen(ChunkLoadEvent.class, EventPriority.LOWEST, event -> models.read(event.getChunk()));
+		platform.runTimer(1, 1, placed::tick);
+		listen(ChunkLoadEvent.class, EventPriority.LOWEST, event -> {
+			models.read(event.getChunk());
+			placed.look(event.getChunk());
+		});
 		listen(ChunkUnloadEvent.class, EventPriority.MONITOR, event -> models.leave(event.getChunk()));
+		listen(WorldUnloadEvent.class, EventPriority.MONITOR, event -> {
+			if (!event.isCancelled()) models.leave(event.getWorld());
+		});
 		listen(EntityAddToWorldEvent.class, EventPriority.LOWEST, event -> models.read(event.getEntity()));
 		// Late, so that other scripts and plugins can say no first.
 		listen(PlayerInteractEvent.class, EventPriority.HIGH, this::click);
 		listen(BlockPlaceEvent.class, EventPriority.HIGH, this::placed);
 		listen(BlockPlaceEvent.class, EventPriority.LOWEST, event -> {
-			// The server thinks that structure void is like grass.
-			if (event.getBlockReplacedState().getType() == Material.STRUCTURE_VOID && models.at(event.getBlock()) != null) event.setCancelled(true);
+			if (isTakingPlace(event)) event.setCancelled(true);
+		});
+		listen(PlayerBucketEmptyEvent.class, EventPriority.LOWEST, event -> {
+			// All others wash it away, and then it falls out.
+			if (event.getBucket() == Material.POWDER_SNOW_BUCKET && isSoft(event.getBlock())) event.setCancelled(true);
+		});
+		listen(EntityChangeBlockEvent.class, EventPriority.MONITOR, event -> {
+			if (event.isCancelled() || !(event.getEntity() instanceof FallingBlock) || !isSoft(event.getBlock())) return;
+			ScriptBlock block = at(event.getBlock());
+			if (block != null) drop(event.getBlock(), block, 0);
+		});
+		listen(EntityChangeBlockEvent.class, EventPriority.HIGH, event -> {
+			if (isWaiting(event.getBlock())) event.setCancelled(true);
+		});
+		// A giant mushroom takes the place of other mushroom blocks.
+		listen(StructureGrowEvent.class, EventPriority.HIGH, event -> event.getBlocks().removeIf(state -> knownAt(state.getBlock()) != null));
+		listen(BlockIgniteEvent.class, EventPriority.HIGH, event -> {
+			if (event.getCause() == IgniteCause.LAVA && !canBurn(event.getBlock())) event.setCancelled(true);
 		});
 		listen(BlockDamageEvent.class, EventPriority.HIGH, event -> {
 			// Nobody can dig a barrier, and everyone breaks structure void at once.
@@ -325,13 +405,24 @@ final class OwnBlocks {
 		});
 		listen(BlockBreakEvent.class, EventPriority.LOWEST, this::startBreaking);
 		listen(BlockBreakEvent.class, EventPriority.HIGH, this::breaking);
-		listen(BlockBreakEvent.class, EventPriority.HIGHEST, this::broken);
-		listen(BlockDestroyEvent.class, EventPriority.HIGHEST, this::destroyed);
-		listen(EntityExplodeEvent.class, EventPriority.HIGHEST, event -> {
-			if (!event.isCancelled()) explode(event.getLocation(), event.blockList(), event.getYield(), event.getExplosionResult());
+		listen(BlockBreakEvent.class, EventPriority.MONITOR, this::broken);
+		listen(BlockDestroyEvent.class, EventPriority.MONITOR, this::destroyed);
+		listen(ExplosionPrimeEvent.class, EventPriority.MONITOR, event -> {
+			exploding = event.getEntity().getUniqueId();
+			power = event.getRadius();
 		});
-		listen(BlockExplodeEvent.class, EventPriority.HIGHEST, event -> {
-			if (!event.isCancelled()) explode(event.getBlock().getLocation().toCenterLocation(), event.blockList(), event.getYield(), event.getExplosionResult());
+		listen(EntityExplodeEvent.class, EventPriority.MONITOR, event -> {
+			if (event.isCancelled()) return;
+			Entity entity = event.getEntity();
+			// A TNT explodes a bit above its feet.
+			Location middle = event.getLocation().clone().add(0, entity instanceof TNTPrimed ? 0.06 : 0, 0);
+			float strength = entity.getUniqueId().equals(exploding) ? power : power(event.getExplosionResult(), event.getYield());
+			explode(middle, strength, event.blockList(), event.getYield(), event.getExplosionResult());
+		});
+		listen(BlockExplodeEvent.class, EventPriority.MONITOR, event -> {
+			if (event.isCancelled()) return;
+			Location middle = event.getBlock().getLocation().toCenterLocation();
+			explode(middle, power(event.getExplosionResult(), event.getYield()), event.blockList(), event.getYield(), event.getExplosionResult());
 		});
 		listen(BlockPistonExtendEvent.class, EventPriority.HIGH, event -> {
 			if (isStuck(event.getBlocks())) event.setCancelled(true);
@@ -397,6 +488,8 @@ final class OwnBlocks {
 		if (isForBlock && block != null && block.click != null) {
 			used(player, event);
 			block.run(() -> block.click.run(player, clicked, event));
+			// That can take a while, and the other half of the click only comes now.
+			lastClicks.computeIfPresent(player, (_, _) -> platform.currentMillis());
 			return;
 		}
 		ScriptBlock item = of(event.getItem());
@@ -426,6 +519,9 @@ final class OwnBlocks {
 		if (isPlaced) models.check(place);
 		else models.forget(place);
 		if (!isPlaced) return;
+		// Its code can have made another one of it.
+		ScriptBlock now = at(place);
+		if (now != null) placed.add(place, now);
 		game.playSound(place, block.like, true);
 		player.swingHand(event.getHand());
 		if (player.getGameMode() != GameMode.CREATIVE) item.subtract();
@@ -464,11 +560,17 @@ final class OwnBlocks {
 		boolean dropsThings = event.isDropItems() && hasDrops(player, block);
 		// There would be mushrooms.
 		event.setDropItems(false);
+		leaves(event.getBlock(), block);
 		game.playSound(event.getBlock(), block.like, false);
 		if (block.look().isModel()) game.crumble(event.getBlock(), block.item());
 		if (!dropsThings) return;
 		if (game.hasSilkTouch(player) && block.drops != null && !block.drops.isEmpty()) game.drop(event.getBlock(), block.item());
 		else drop(event.getBlock(), block, block.like.name().endsWith("_ORE") ? game.fortune(player) : 0);
+	}
+
+	/** Its light goes at once. Everything else can wait. */
+	private void leaves(Block place, ScriptBlock block) {
+		if (block.light > 0) platform.runLater(1, () -> placed.check(place));
 	}
 
 	/** @param fortune works like for the ores of Minecraft */
@@ -486,38 +588,74 @@ final class OwnBlocks {
 
 	/** By something else than a player, like a wither or a command. */
 	private void destroyed(BlockDestroyEvent event) {
-		ScriptBlock block = event.isCancelled() || !event.willDrop() ? null : at(event.getBlock());
-		if (block == null) return;
+		Known known = event.isCancelled() ? null : knownAt(event.getBlock());
+		if (known == null) return;
+		ScriptBlock block = running(known);
+		if (block != null) leaves(event.getBlock(), block);
+		if (!event.willDrop()) return;
 		event.setWillDrop(false);
-		drop(event.getBlock(), block, 0);
+		if (block != null) drop(event.getBlock(), block, 0);
 	}
 
-	/** The server would let it break all of them, because mushroom blocks are soft. */
-	private void explode(Location middle, List<Block> blocks, float yield, ExplosionResult result) {
+	/** The events don't say how strong it is, but when things get lost, that's one in so many. */
+	private static float power(ExplosionResult result, float yield) {
+		return result == ExplosionResult.DESTROY_WITH_DECAY && yield > 0 ? 1 / yield : TNT;
+	}
+
+	private void explode(Location middle, float power, List<Block> blocks, float yield, ExplosionResult result) {
 		if (result != ExplosionResult.DESTROY && result != ExplosionResult.DESTROY_WITH_DECAY) return;
 		List<Block> own = blocks.stream().filter(block -> knownAt(block) != null).toList();
-		List<Block> tough = own.stream().filter(this::isTough).toList();
-		blocks.removeIf(block -> own.contains(block) || isBehind(tough, block, middle));
+		if (own.isEmpty()) return;
+		Blast blast = new Blast(middle, power, blocks, this::cost);
+		blocks.removeIf(block -> own.contains(block) || !blast.breaks(block));
 		for (Block block : own) {
-			if (tough.contains(block) || isBehind(tough, block, middle)) continue;
+			if (!blast.breaks(block)) continue;
 			ScriptBlock is = at(block);
 			block.setType(Material.AIR);
+			placed.check(block);
 			BlockVariables.forget(block);
 			if (Math.random() < yield) drop(block, is, 0);
 		}
 	}
 
-	private boolean isTough(Block block) {
-		ScriptBlock own = at(block);
-		return own == null || game.blastResistance(own.like) > TOUGH;
+	private Blast.Cost cost(Block block) {
+		if (block.isEmpty()) return Blast.Cost.AIR;
+		Material type = block.getType();
+		float server = game.blastResistance(type);
+		Known known = knownAt(block);
+		if (known == null) return Blast.Cost.of(server, server);
+		ScriptBlock own = running(known);
+		// One without its script waits for it, and one with a 3D model is as hard as the server thinks.
+		return Blast.Cost.of(server, own == null ? Float.MAX_VALUE : isMushroom(type) ? game.blastResistance(own.like) : server);
 	}
 
-	private static boolean isBehind(List<Block> tough, Block block, Location middle) {
-		if (tough.isEmpty()) return false;
-		Vector start = middle.toVector();
-		Vector way = new Vector(block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5).subtract(start);
-		double distance = way.length();
-		return distance > 0 && tough.stream().anyMatch(wall -> BoundingBox.of(wall).rayTrace(start, way, distance) != null);
+	/** Whether it's an own block, but its script isn't there. */
+	private boolean isWaiting(Block block) {
+		Known known = knownAt(block);
+		return known != null && running(known) == null;
+	}
+
+	private boolean isSoft(Block block) {
+		return block.getType() == Material.STRUCTURE_VOID && models.at(block) != null;
+	}
+
+	/** The server thinks that structure void is like grass. A bed needs two places. */
+	boolean isTakingPlace(BlockPlaceEvent event) {
+		Stream<BlockState> before = event instanceof BlockMultiPlaceEvent more ? more.getReplacedBlockStates().stream() : Stream.ofNullable(event.getBlockReplacedState());
+		return before.anyMatch(state -> state.getType() == Material.STRUCTURE_VOID && models.at(state.getBlock()) != null);
+	}
+
+	/** For lava, all mushroom blocks are like wood. */
+	private boolean canBurn(Block fire) {
+		boolean hasOwn = false;
+		for (BlockFace side : SIDES) {
+			Block next = fire.getRelative(side);
+			if (!next.getType().isFlammable()) continue;
+			ScriptBlock own = at(next);
+			if (knownAt(next) == null || own != null && own.like.isFlammable()) return true;
+			hasOwn = true;
+		}
+		return !hasOwn;
 	}
 
 	private boolean isStuck(List<Block> pushed) {
@@ -525,7 +663,7 @@ final class OwnBlocks {
 			// A piston would break structure void.
 			if (ModelBlocks.isInvisible(block.getType())) return models.at(block) != null;
 			ScriptBlock own = at(block);
-			return own != null && !game.canBePushed(own.like);
+			return own == null ? isWaiting(block) : own.light > 0 || !game.canBePushed(own.like);
 		});
 	}
 

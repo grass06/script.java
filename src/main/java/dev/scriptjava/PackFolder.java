@@ -39,8 +39,12 @@ import org.bukkit.NamespacedKey;
  * makes a new one when a file changed. Scripts say the name of a file, and this knows what it's called in the pack.
  */
 final class PackFolder {
-	/** What players download. */
-	record Pack(byte[] zip, String hash) {}
+	/**
+	 * What players download.
+	 *
+	 * @param content like "3 files, 1 block, 20 KB"
+	 */
+	record Pack(byte[] zip, String hash, String content) {}
 
 	private static final String PLACE = "the folder plugins/script.java/pack";
 	/** The console says it when something is wrong with one of these. Other files can be in the folder too. */
@@ -61,6 +65,8 @@ final class PackFolder {
 	/** By their names. Their content isn't there any more. */
 	private volatile Map<String, PackFile> files = Map.of();
 	private volatile Pack pack;
+	/** What isn't in it, and why. */
+	private volatile List<String> problems = List.of();
 	/** How the files were when they were read, and at the last look. */
 	private Map<String, Stamp> read = Map.of();
 	private Map<String, Stamp> lastLook = Map.of();
@@ -80,6 +86,11 @@ final class PackFolder {
 	/** Null when there's nothing in the folder. */
 	Pack pack() {
 		return pack;
+	}
+
+	/** What isn't in it because something is wrong with it. */
+	List<String> problems() {
+		return problems;
 	}
 
 	/**
@@ -143,7 +154,9 @@ final class PackFolder {
 				problems.add("Players can't see the block " + block.name() + ": " + e.getMessage());
 			}
 		}
-		problems.stream().sorted().forEach(log);
+		problems.sort(null);
+		problems.forEach(log);
+		this.problems = List.copyOf(problems);
 		found.replaceAll((_, file) -> new PackFile(file.name(), file.kind(), file.key(), file.width(), file.height(), null));
 		files = Map.copyOf(found);
 		String content = Stream.of(count == 0 ? "" : Plural.of(count, "file"), ownBlocks == 0 ? "" : Plural.of(ownBlocks, "block"))
@@ -155,9 +168,8 @@ final class PackFolder {
 		String hash = zip == null ? null : hash(zip);
 		String before = pack == null ? null : pack.hash;
 		if (hash == null ? before == null : hash.equals(before)) return false;
-		pack = zip == null ? null : new Pack(zip, hash);
-		log.accept(zip == null ? "There's no resource pack for players any more." : "The resource pack for players is ready: "
-				+ content + ", " + size(zip.length) + ".");
+		pack = zip == null ? null : new Pack(zip, hash, content + ", " + size(zip.length));
+		log.accept(zip == null ? "There's no resource pack for players any more." : "The resource pack for players is ready: " + pack.content + ".");
 		return true;
 	}
 

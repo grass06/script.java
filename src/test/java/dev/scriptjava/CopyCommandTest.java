@@ -117,7 +117,7 @@ class CopyCommandTest {
 			assertEquals(List.of("customItem(\"wand\").item()", "ItemStack.of(Material.STICK)"), copied());
 
 			ScriptBlock ruby = script.customBlock("ruby", "minecraft:stone", null);
-			steve.hand = item(Material.POPPED_CHORUS_FRUIT, 1, null);
+			steve.hand = item(Material.TRIAL_KEY, 1, null);
 			steve.hand.editPersistentDataContainer(data -> platform.blocks().all.mark(data, "ruby"));
 			run("hand");
 			assertEquals("customBlock(\"ruby\").item()", copied().getFirst());

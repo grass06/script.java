@@ -3,6 +3,7 @@ package dev.scriptjava;
 import java.util.Random;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.TreeType;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
@@ -16,6 +17,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 
 /**
  * A place on the ground of a new part of a world, for {@code scatter(1, spot -> spot.set(0, 2, 0, Material.GLOWSTONE))}. The
@@ -24,6 +26,8 @@ import org.bukkit.inventory.ItemStack;
 public final class Spot {
 	/** The server makes 16 by 16 blocks at a time, and only the ones next to them are sure to be there. */
 	private static final int REACH = 16;
+	/** On mobs from here. Nothing else tells them from the ones that the world itself makes. */
+	private static final NamespacedKey WANTED = new NamespacedKey(Marks.NAMESPACE, "wanted");
 
 	private final LimitedRegion region;
 	private final Random random;
@@ -129,8 +133,14 @@ public final class Spot {
 		T mob = region.spawn(new Location(region.getWorld(), x + 0.5, y, z + 0.5), type);
 		mob.leaveVehicle();
 		mob.eject();
+		mob.getPersistentDataContainer().set(WANTED, PersistentDataType.BYTE, (byte) 1);
 		if (mob instanceof LivingEntity living) living.setRemoveWhenFarAway(false);
 		return mob;
+	}
+
+	/** Whether code put it into a new part of a world, and not the world itself. */
+	static boolean isWanted(Entity entity) {
+		return entity.getPersistentDataContainer().has(WANTED);
 	}
 
 	/** Everything else that you can do with this part of the world. Its places are the ones in the world. */

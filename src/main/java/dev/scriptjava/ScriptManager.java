@@ -517,6 +517,9 @@ final class ScriptManager {
 
 	/** @param also what was loaded before the scripts, may be empty */
 	private void installAll(String verb, String also, List<Build> builds, long start, CommandSender who) {
+		for (Build build : builds) {
+			if (build.version() != null && isLoaded(build.name())) runtime(build.name()).leaveSoon();
+		}
 		List<String> failed = builds.stream().filter(build -> install(build, who) != null).map(Build::name).toList();
 		String loaded = Plural.of(builds.size() - failed.size(), "script");
 		String what = also.isEmpty() ? loaded : builds.isEmpty() ? also : also + " and " + loaded;

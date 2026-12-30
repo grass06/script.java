@@ -282,6 +282,7 @@ class ModelBlockTest extends RunningScriptTest {
 					error(() -> script.customBlock("ruby", "ruby.png").top("chair.json")));
 			assertEquals("The block 'chair' has a 3D model, so it can't have a picture for only one side.", error(() -> chair.front("ruby.png")));
 			assertEquals("The block 'chair' has a 3D model, and that's more than block data. Put it somewhere with place(block).", error(() -> chair.data()));
+			assertEquals("The block 'chair' has a 3D model, so it can't be turned() too.", error(() -> chair.turned()));
 			assertEquals("The block 'chair' has a 3D model, so the ground can't be made of it. It can stand on it, with scatter.",
 					error(() -> script.terrain().ground(chair)));
 		});

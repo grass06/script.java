@@ -1,6 +1,7 @@
 package dev.scriptjava.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.scriptjava.TestClasspath;
@@ -251,6 +252,124 @@ class CodeTipsTest {
 	}
 
 	@Test
+	void variablesThatGetSomethingElse() {
+		assertNone("Player target = player(\"Steve\");\nfor (Player each : Bukkit.getOnlinePlayers()) {\n\ttarget = each;\n\ttarget.setHealth(20);\n}");
+		String field = "public class Hello extends Script {\n\tprivate Player last = player(\"Steve\");\n\tpublic void load() {\n\t\ton(PlayerJoinEvent.class, event -> {%s\n\t\t\tlast.setHealth(20);\n\t\t});\n\t}\n}";
+		assertTip("last is null when they aren't online. Look first: if (last != null) { ... }", tips(field.formatted("")));
+		assertEquals(List.of(), tips(field.formatted("\n\t\t\tthis.last = event.getPlayer();")));
+	}
+
+	@Test
+	void eventsThatNeverHaveAPlayer() {
+		String spawn = "on(EntitySpawnEvent.class, event -> {\n\t%s\n});";
+		String tip = "EntitySpawnEvent is for mobs and things, and never for players. When someone joins, that's PlayerJoinEvent, and after a death it's PlayerRespawnEvent.";
+		assertTip(tip, spawn.formatted("if (event.getEntityType() == EntityType.PLAYER) log(1);"), spawn.formatted("if (EntityType.PLAYER == event.getEntityType()) log(1);"),
+				spawn.formatted("if (event.getEntityType().equals(EntityType.PLAYER)) log(1);"), spawn.formatted("if (event.getEntity().getType() == EntityType.PLAYER) log(1);"));
+		assertTip(tip, spawn.formatted("if (event.getEntity() instanceof Player) log(1);"), spawn.formatted("if (event.getEntity() instanceof Player player) send(player, \"Hi\");"),
+				spawn.formatted("if (event.getEntity() instanceof Player player && player.isOp()) {\n\t\tplayer.setGlowing(true);\n\t}"),
+				spawn.formatted("if (event.getEntity() instanceof Cow) {\n\t\treturn;\n\t} else if (event.getEntity() instanceof Player) {\n\t\tlog(1);\n\t}"),
+				spawn.formatted("if (event.getEntity() instanceof Cow || event.getEntity() instanceof Player) event.getEntity().setGlowing(true);"));
+		assertTip(tip, spawn.formatted("Player player = (Player) event.getEntity();\n\tsend(player, \"Hi\");"), spawn.formatted("((Player) event.getEntity()).setHealth(20);"),
+				"on(EntitySpawnEvent.class, EventPriority.HIGH, event -> send((Player) event.getEntity(), \"Hi\"));");
+		assertTip(tip, spawn.formatted("Entity entity = event.getEntity();\n\tif (entity instanceof Player) log(1);"),
+				spawn.formatted("var entity = event.getEntity();\n\tif (entity.getType() == EntityType.PLAYER) log(1);"),
+				spawn.formatted("Entity entity = event.getEntity();\n\tPlayer player = (Player) entity;\n\tsend(player, \"Hi\");"),
+				spawn.formatted("EntityType type = event.getEntityType();\n\tif (type == EntityType.PLAYER) log(1);"),
+				spawn.formatted("if (event.getEntity() instanceof LivingEntity mob && mob instanceof Player) log(1);"));
+		assertTip(tip, spawn.formatted("switch (event.getEntityType()) {\n\t\tcase COW -> log(1);\n\t\tcase PLAYER -> log(2);\n\t\tdefault -> {}\n\t}"),
+				spawn.formatted("switch (event.getEntityType()) {\n\t\tcase PLAYER:\n\t\t\tlog(1);\n\t\t\tbreak;\n\t}"),
+				spawn.formatted("switch (event.getEntity()) {\n\t\tcase Player player -> send(player, \"Hi\");\n\t\tdefault -> {}\n\t}"));
+	}
+
+	/** The rest of the code is for players then, and never runs. */
+	@Test
+	void onlyPlayersGoOn() {
+		String spawn = "on(CreatureSpawnEvent.class, event -> {\n\t%s\n});";
+		String tip = "CreatureSpawnEvent is for mobs and things, and never for players. When someone joins, that's PlayerJoinEvent, and after a death it's PlayerRespawnEvent.";
+		assertTip(tip, spawn.formatted("if (!(event.getEntity() instanceof Player player)) return;\n\tsend(player, \"Hi\");"),
+				spawn.formatted("if (event.isCancelled() || !(event.getEntity() instanceof Player player)) return;\n\tsend(player, \"Hi\");"),
+				spawn.formatted("if (event.getEntityType() != EntityType.PLAYER) {\n\t\tevent.setCancelled(true);\n\t\treturn;\n\t}\n\tlog(1);"),
+				spawn.formatted("if (event.getEntityType() != EntityType.PLAYER) event.setCancelled(true);\n\telse log(1);"));
+		assertTip(tip, spawn.formatted("boolean isPlayer = event.getEntity() instanceof Player;\n\tif (isPlayer) log(1);"),
+				spawn.formatted("boolean isMob = event.getEntityType() != EntityType.PLAYER;\n\tif (isMob) return;\n\tlog(1);"),
+				spawn.formatted("event.setCancelled(event.getEntity() instanceof Player);"),
+				spawn.formatted("log(event.getEntity() instanceof Player player ? player.getName() : \"a mob\");"));
+	}
+
+	@Test
+	void otherEventsWithoutPlayers() {
+		String check = "on(%s.class, e -> {\n\tif (e.getEntity() instanceof Player) log(1);\n});";
+		String things = " is for mobs and things, and never for players. ";
+		for (String name : List.of("SpawnerSpawnEvent", "TrialSpawnerSpawnEvent")) {
+			assertTip(name + things + "When someone joins, that's PlayerJoinEvent, and after a death it's PlayerRespawnEvent.", check.formatted(name));
+		}
+		assertTip("ItemSpawnEvent is for items, and never for players. When someone drops one, that's PlayerDropItemEvent.", check.formatted("ItemSpawnEvent"));
+		assertTip("EntityRemoveEvent" + things + "When someone leaves, that's PlayerQuitEvent, and when they die it's PlayerDeathEvent.", check.formatted("EntityRemoveEvent"));
+		assertTip("EntityTeleportEvent" + things + "For them it's PlayerTeleportEvent.", check.formatted("EntityTeleportEvent"));
+		assertTip("EntityPortalEvent" + things + "For them it's PlayerPortalEvent.", check.formatted("EntityPortalEvent"));
+		assertTip("EntityMoveEvent" + things + "For them it's PlayerMoveEvent.", check.formatted("io.papermc.paper.event.entity.EntityMoveEvent"));
+		assertTip("e.getEntity() is the mob, and never a player. e.getTarget() is who it goes after.", check.formatted("EntityTargetEvent"), check.formatted("EntityTargetLivingEntityEvent"));
+		assertTip("e.getEntity() is the projectile, like an arrow, and never a player. e.getEntity().getShooter() is who shot it.", check.formatted("ProjectileLaunchEvent"));
+		assertTip("e.getEntity() is the projectile, like an arrow, and never a player. e.getHitEntity() is who it hit, and e.getEntity().getShooter() who shot it.",
+				check.formatted("ProjectileHitEvent"));
+	}
+
+	@Test
+	void eventsWithPlayers() {
+		String check = "on(%s.class, event -> {\n\tif (event.getEntity() instanceof Player player) send(player, \"Hi\");\n\tif (event.getEntityType() == EntityType.PLAYER) log(1);\n});";
+		assertNone(check.formatted("EntityDamageEvent"), check.formatted("EntityDeathEvent"), check.formatted("EntityPickupItemEvent"),
+				check.formatted("com.destroystokyo.paper.event.entity.EntityAddToWorldEvent"));
+		String spawn = "on(EntitySpawnEvent.class, event -> {\n\t%s\n});";
+		assertNone(spawn.formatted("if (event.getEntity() instanceof Zombie || event.getEntityType() == EntityType.COW) log(1);"),
+				spawn.formatted("for (Entity near : event.getEntity().getNearbyEntities(5, 5, 5)) if (near instanceof Player player) send(player, \"Hi\");"),
+				spawn.formatted("Entity entity = event.getEntity();\n\tif (entity instanceof Projectile arrow && arrow.getShooter() instanceof Entity shooter) entity = shooter;\n\tif (entity instanceof Player) log(1);"));
+		assertNone("on(ProjectileHitEvent.class, event -> {\n\tif (event.getHitEntity() instanceof Player || event.getEntity().getShooter() instanceof Player) log(1);\n});",
+				"on(EntityTargetEvent.class, event -> {\n\tif (event.getTarget() instanceof Player) event.setCancelled(true);\n});");
+	}
+
+	/** Then the code does what it should. And sometimes it isn't clear if it waits for one. */
+	@Test
+	void playersAreLeftOut() {
+		String spawn = "on(EntitySpawnEvent.class, event -> {\n\t%s\n});";
+		assertNone(spawn.formatted("if (!(event.getEntity() instanceof Player)) event.setCancelled(true);"), spawn.formatted("if (event.getEntityType() != EntityType.PLAYER) event.setCancelled(true);"),
+				spawn.formatted("if (!event.getEntityType().equals(EntityType.PLAYER)) {\n\t\tevent.setCancelled(true);\n\t\treturn;\n\t}"),
+				spawn.formatted("if (!(event.getEntity() instanceof Player)) event.getEntity().setGlowing(true);\n\tlog(1);"),
+				spawn.formatted("if (event.getEntity() instanceof Monster && !(event.getEntity() instanceof Player)) event.setCancelled(true);"));
+		assertNone(spawn.formatted("if (event.getEntity() instanceof Player) return;\n\tevent.setCancelled(true);"),
+				spawn.formatted("if (event.getEntity() instanceof Player || event.getEntity() instanceof Villager) {\n\t\treturn;\n\t}\n\tevent.setCancelled(true);"),
+				spawn.formatted("if (event.getEntity() instanceof Player player) {\n\t\tif (!player.isOp()) return;\n\t}\n\tevent.setCancelled(true);"),
+				spawn.formatted("if (event.getEntityType() == EntityType.PLAYER) {\n\t\tevent.setCancelled(false);\n\t} else {\n\t\tevent.setCancelled(true);\n\t}"),
+				spawn.formatted("Entity entity = event.getEntity();\n\tif (!(entity instanceof Player) && entity instanceof LivingEntity mob) {\n\t\tmob.setGlowing(true);\n\t\treturn;\n\t}\n\tlog(1);"));
+		assertNone(spawn.formatted("boolean isPlayer = event.getEntity() instanceof Player;\n\tif (!isPlayer) event.setCancelled(true);"),
+				spawn.formatted("boolean isPlayer = event.getEntity() instanceof Player;\n\tif (chance(5)) isPlayer = true;\n\tif (isPlayer) log(1);"),
+				spawn.formatted("boolean isPlayer = event.getEntity() instanceof Player;\n\tvars.set(\"last\", isPlayer);"),
+				spawn.formatted("event.setCancelled(!(event.getEntity() instanceof Player));"), spawn.formatted("event.setCancelled(event.getEntity() instanceof Player ? false : true);"),
+				spawn.formatted("switch (event.getEntityType()) {\n\t\tcase PLAYER, VILLAGER -> {}\n\t\tdefault -> event.setCancelled(true);\n\t}"),
+				spawn.formatted("switch (event.getEntityType()) {\n\t\tcase PLAYER:\n\t\t\tbreak;\n\t\tdefault:\n\t\t\tevent.setCancelled(true);\n\t}"));
+	}
+
+	@Test
+	void onePlayerTipForEachEvent() {
+		String both = "event -> {\n\tif (event.getEntity() instanceof Player) {\n\t\tPlayer player = (Player) event.getEntity();\n\t\tsend(player, \"Hi\");\n\t}\n});";
+		List<CompileError> found = tips(script("on(EntitySpawnEvent.class, " + both + "\non(EntitySpawnEvent.class, " + both));
+		assertEquals(List.of(5, 11), found.stream().map(CompileError::line).toList());
+		assertEquals("\t\t\tif (".length() + 1, found.getFirst().column());
+		assertNone("on(EntitySpawnEvent.class, event -> {\n\tif (event.getEntity() instanceof Player) { // ok\n\t\tsend((Player) event.getEntity(), \"Hi\");\n\t}\n});");
+		assertEquals(1, tips("public class Hello extends Script {\n\tpublic void load() {\n\t\ton(EntitySpawnEvent.class, this::spawned);\n\t}\n"
+				+ "\tprivate void spawned(EntitySpawnEvent event) {\n\t\tif (event.getEntity() instanceof Player) log(1);\n\t}\n}").size());
+	}
+
+	/** Code with mistakes gets here too, before anyone hears about those. */
+	@Test
+	void variablesMadeOfThemselves() {
+		for (String code : List.of("Entity entity = entity;\n\tif (entity instanceof Player) log(1);", "EntityType type = type.getType();\n\tif (type == EntityType.PLAYER) log(1);",
+				"boolean isPlayer = event.getEntity() instanceof Player || isPlayer;\n\tif (isPlayer) log(1);",
+				"new Object() {\n\t\tboolean isPlayer = event.getEntity() instanceof Player || isOther;\n\t\tboolean isOther = isPlayer;\n\t};")) {
+			assertFalse(COMPILER.compile(Map.of("Hello", script("on(EntitySpawnEvent.class, event -> {\n\t" + code + "\n});")), Map.of()).ok(), code);
+		}
+	}
+
+	@Test
 	void okTurnsATipOff() {
 		assertNone("broadcast(\"&aHi\"); // ok", "broadcast(\"&aHi\"); // OK, that's meant");
 		assertTip("Codes like &a don't work here. Write <green>.", "broadcast(\"&aHi\"); // okay?");
@@ -264,8 +383,8 @@ class CodeTipsTest {
 		assertEquals(20, found.getLast().column());
 	}
 
-	private static void assertTip(String expected, String inLoad) {
-		assertTip(expected, tips(script(inLoad)));
+	private static void assertTip(String expected, String... inLoad) {
+		for (String code : inLoad) assertEquals(List.of(expected), tips(script(code)).stream().map(CompileError::message).toList(), code);
 	}
 
 	private static void assertTip(String expected, List<CompileError> found) {

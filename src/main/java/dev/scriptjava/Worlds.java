@@ -222,6 +222,13 @@ final class Worlds implements Listener {
 		return Bukkit.getServer().getLevelDirectory().resolve("dimensions").resolve(world.getNamespace()).resolve(world.getKey());
 	}
 
+	/** Where someone can stand at the spawn of a world. */
+	static Location spawn(World world) {
+		Location spawn = world.getSpawnLocation().toBlockLocation().add(0.5, 0, 0.5);
+		// Someone can have built there.
+		return spawn.getBlock().isPassable() ? spawn : spawn.toHighestLocation().add(0, 1, 0);
+	}
+
 	private static void bringToSpawn(Player player) {
 		if (player.isDead()) player.spigot().respawn();
 		// Nobody can go to another world while someone sits on them.

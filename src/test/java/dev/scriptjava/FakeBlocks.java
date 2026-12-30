@@ -8,6 +8,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import org.bukkit.Chunk;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -20,6 +22,9 @@ import org.bukkit.inventory.ItemStack;
 
 /** What own blocks need from a server, with numbers that a test can choose. */
 final class FakeBlocks implements OwnBlocks.Game {
+	/** Like on a real server. Everything else is like wood. */
+	private static final Map<Material, Float> RESISTANCES = Map.of(Material.STONE, 6f, Material.DIRT, 0.5f, Material.STRUCTURE_VOID, 0f,
+			Material.RED_MUSHROOM_BLOCK, 0.2f, Material.BROWN_MUSHROOM_BLOCK, 0.2f, Material.MUSHROOM_STEM, 0.2f);
 	private final FakePlatform platform;
 	/** How often it stopped mushroom blocks from changing. */
 	int kept;
@@ -46,6 +51,12 @@ final class FakeBlocks implements OwnBlocks.Game {
 	final List<ItemStack> picked = new ArrayList<>();
 	/** How often players saw the pieces of one. */
 	int crumbled;
+	/** Where nobody is near. */
+	final Set<Block> asleep = new HashSet<>();
+	/** Like glass. */
+	final Set<Material> clear = new HashSet<>(Set.of(Material.BARRIER, Material.STRUCTURE_VOID));
+	/** How often it looked through a chunk. */
+	int searches;
 
 	FakeBlocks(FakePlatform platform) {
 		this.platform = platform;
@@ -118,6 +129,7 @@ final class FakeBlocks implements OwnBlocks.Game {
 		place.setBlockData(block);
 		BlockState replaced = FakeWorld.proxy(BlockState.class, (_, method, _) -> {
 			if (method.getName().equals("getType")) return before.getMaterial();
+			if (method.getName().equals("getBlock")) return place;
 			throw new UnsupportedOperationException(method.toString());
 		});
 		BlockPlaceEvent event = new BlockPlaceEvent(place, replaced, against, item, player, true, hand);
@@ -143,12 +155,28 @@ final class FakeBlocks implements OwnBlocks.Game {
 
 	@Override
 	public float blastResistance(Material block) {
-		return tough.contains(block) ? 1200 : 3;
+		return tough.contains(block) ? 1200 : RESISTANCES.getOrDefault(block, 3f);
 	}
 
 	@Override
 	public boolean canBePushed(Material block) {
 		return !tough.contains(block);
+	}
+
+	@Override
+	public void find(Chunk chunk, Set<String> kinds, BiConsumer<Block, String> code) {
+		searches++;
+		((FakeWorld) Proxy.getInvocationHandler(chunk.getWorld())).find(chunk.getX(), chunk.getZ(), kinds, code);
+	}
+
+	@Override
+	public boolean isAwake(Block block) {
+		return !asleep.contains(block);
+	}
+
+	@Override
+	public boolean letsLightThrough(Block block) {
+		return clear.contains(block.getType());
 	}
 
 	@Override
