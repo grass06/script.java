@@ -186,6 +186,7 @@ final class GetCommand {
 		send(who, NamedTextColor.GREEN, name + " is in the folder " + place + " now.");
 		String code = place.equals(PICTURES) ? "picture(\"" + name + "\", 3)"
 				: kind == PackFile.Kind.SOUND ? "sound(player, \"" + name + "\")"
+				: kind == PackFile.Kind.PROJECT ? "model(player.getLocation(), \"" + name + "\")"
 				: "texture(item(Material.PAPER, \"" + name.substring(name.lastIndexOf('/') + 1, name.lastIndexOf('.')) + "\"), \"" + name + "\")";
 		who.sendMessage(AdminCommand.clickable("In a script: " + code, ClickEvent.copyToClipboard(code), "Click to copy it").color(NamedTextColor.YELLOW));
 	}

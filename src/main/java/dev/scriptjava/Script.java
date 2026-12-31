@@ -254,6 +254,18 @@ public abstract class Script {
 	}
 
 	/**
+	 * Makes something special of a normal block: {@code customBlock("fast_hopper", item(Material.HOPPER, "<gold>Fast
+	 * hopper")).every(2, block -> ...)}. It looks and works like always, and when a player places this item, the world remembers
+	 * that it's one of these. Who breaks it gets the item back. Nobody needs a resource pack for it.
+	 *
+	 * @param name the server keeps it in the worlds, so don't change it later
+	 * @param item one that's a block, like a chest or a head
+	 */
+	public ScriptBlock customBlock(String name, ItemStack item) {
+		return runtime.customBlock(name, item);
+	}
+
+	/**
 	 * Makes an enchantment that does something: {@code customEnchant("lightning", "Lightning", 3).onHit((player, target, level)
 	 * -> ...)}. Put it on an item with {@code lightning.add(item, 1)}, or give someone {@code lightning.book(1)}. Items keep it
 	 * when the script reloads.
@@ -508,6 +520,30 @@ public abstract class Script {
 	}
 
 	/**
+	 * Puts a 3D model from Blockbench into the world: {@code model(place, "windmill.bbmodel").size(2)}. The file is in the folder
+	 * plugins/script.java/pack. It looks where the place looks, and its animation "idle" plays all the time. It isn't saved in the
+	 * world, so make it again in load().
+	 */
+	public Model model(Location place, String file) {
+		return runtime.add(new Model(runtime, place, file));
+	}
+
+	/**
+	 * Plays an animation of a mob or an NPC that has a 3D model: {@code animate(golem, "stomp")}. What happens after that is in
+	 * Blockbench: play once, hold on the last frame, or loop. With "idle" it goes back to what it usually does.
+	 */
+	public static void animate(Entity mob, String animation) {
+		ShownModel model = ScriptModels.of(mob);
+		if (model != null) {
+			model.animate(animation);
+		} else if (mob.isValid()) {
+			// One that's dead or gone can't do anything any more.
+			throw new IllegalArgumentException(mob.getName()
+					+ " has no 3D model, so there are no animations. A mob gets one with customMob(...).model(\"golem.bbmodel\").");
+		}
+	}
+
+	/**
 	 * Shows lines on the right side of a player's screen: {@code sidebar(player, "<gold>My server", "Kills: 5", "Ping: 20
 	 * ms")}. There's room for 15. Use it again when something changed, and only that is sent.
 	 */
@@ -758,6 +794,15 @@ public abstract class Script {
 	/** Like the other one, but there it looks like this player wrote it. */
 	public void discord(String webhook, Player player, String message) {
 		runtime.discord(webhook, player, message);
+	}
+
+	/**
+	 * Logs in as a bot on Discord, which also hears what people write there, and has commands: {@code
+	 * discordBot(token).onMessage(channel, message -> broadcast(escape(message.text())))}. You get the token at
+	 * https://discord.com/developers/applications. Whoever has it can do everything that the bot can, so keep it secret.
+	 */
+	public DiscordBot discordBot(String token) {
+		return runtime.discordBot(token);
 	}
 
 	/**
@@ -1038,11 +1083,11 @@ public abstract class Script {
 
 	/**
 	 * Makes {@code <red>}, {@code %player_name%} and the like show as typed. Use it around what players wrote before you
-	 * send it.
+	 * send it. A &sect; goes away, because the game itself would make colors with it.
 	 */
 	public static String escape(String text) {
 		// Not only whole tags: together with other text, half a tag can become one.
-		return Placeholders.stop(text.replace("\\", "\\\\").replace("<", "\\<"));
+		return Placeholders.stop(text.replace("\u00a7", "").replace("\\", "\\\\").replace("<", "\\<"));
 	}
 
 	/**
@@ -1317,7 +1362,7 @@ public abstract class Script {
 
 	/**
 	 * Gives an item its own look: {@code texture(item(Material.EMERALD, "<red>Ruby"), "ruby.png")}. That's a picture in the
-	 * folder plugins/script.java/pack, or a 3D model that Blockbench exported as JSON. Players get it in a resource pack. It
+	 * folder plugins/script.java/pack, or a 3D model from Blockbench like "lantern.bbmodel". Players get it in a resource pack. It
 	 * doesn't change anything else, so a sword stays a sword.
 	 *
 	 * @return the same item
@@ -1388,7 +1433,7 @@ public abstract class Script {
 		return OwnBlocks.current.all.named(name);
 	}
 
-	/** Which block of a script that is in the world: {@code customBlock(event.getBlock())}. Null when it's a normal one. */
+	/** Which block of a script that is in the world: {@code customBlock(event.getBlock())}. Null when it's none of them. */
 	public static ScriptBlock customBlock(Block block) {
 		return OwnBlocks.current.at(block);
 	}

@@ -289,7 +289,7 @@ public class IronTrapdoors extends Script {
 
 ## libraries
 
-<!-- search: library jar maven central dependency download external package jda discord bot jsoup database own jar gradle -->
+<!-- search: library jar maven central dependency download external package jda jsoup database own jar gradle -->
 
 A library is code that someone made for others to use. Write the names of the ones that you want in `plugins/script.java/config.yml`, and use `/script reload all`. They're downloaded from [Maven Central](https://central.sonatype.com), with everything they need themselves.
 

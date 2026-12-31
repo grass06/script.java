@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.yaml.snakeyaml.error.YAMLException;
@@ -29,12 +30,14 @@ final class BlockKinds {
 	 * @param isTurned whether each one in the world is turned another way
 	 */
 	record Look(String side, String top, String bottom, String front, boolean isTurned) {
+		private static final Set<String> MODELS = Set.of("json", "bbmodel");
+
 		Look(String side, String top, String bottom, String front) {
 			this(side, top, bottom, front, false);
 		}
 
 		static boolean isModel(String name) {
-			return name != null && PackFolder.ending(name).equals("json");
+			return name != null && MODELS.contains(PackFolder.ending(name));
 		}
 
 		boolean isModel() {

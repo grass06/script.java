@@ -14,6 +14,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Marker;
@@ -23,36 +25,51 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BlockVector;
 
 /**
- * The own blocks with a 3D model. No block of Minecraft can look like that, so there's an invisible one in the world, and what
- * players see is an item in the same place. The chunk remembers which block it is. The item isn't saved with the world: so there
- * are never two of them, and when something takes it away, it comes back.
+ * The own blocks that look like others to the server, so the chunk remembers which ones they are.
+ *
+ * <p>Some have a 3D model. No block of Minecraft can look like that, so there's an invisible one in the world, and what players see
+ * is an item in the same place. The item isn't saved with the world: so there are never two of them, and when something takes it
+ * away, it comes back. All others are normal blocks that are something special, and need nothing more.
  */
 final class ModelBlocks {
 	/**
 	 * @param front where the side looks to that's the north in Blockbench
 	 * @param isSolid whether players bump into it
+	 * @param normal null for a 3D model. For a normal block, it's the item that players place
 	 */
-	record Model(String name, BlockFace front, boolean isSolid) {
+	record Model(String name, BlockFace front, boolean isSolid, Material normal) {
 		private static final String SOFT = "soft";
 
-		/** Like "chair north" or "fern north soft". */
-		static Model of(String text) {
-			String[] words = text.split(" ");
-			return new Model(words[0], BlockFace.valueOf(words[1].toUpperCase(Locale.ROOT)), words.length < 3);
+		Model(String name, Material normal) {
+			this(name, BlockFace.NORTH, true, normal);
 		}
 
-		/** What the server thinks that it is. */
+		/** Like "chair north", "fern north soft" or "fast_hopper north hopper". */
+		static Model of(String text) {
+			String[] words = text.split(" ");
+			String more = words.length < 3 ? "" : words[2];
+			return new Model(words[0], BlockFace.valueOf(words[1].toUpperCase(Locale.ROOT)), !more.equals(SOFT),
+					more.isEmpty() || more.equals(SOFT) ? null : Material.getMaterial(more.toUpperCase(Locale.ROOT)));
+		}
+
+		/** What the server thinks that a 3D model is. */
 		Material type() {
 			return isSolid ? Material.BARRIER : Material.STRUCTURE_VOID;
 		}
 
+		/** A torch on a wall and a cauldron with water are other types, but someone placed them with the same item. */
+		boolean is(BlockData block) {
+			return normal == null ? block.getMaterial() == type() : block.getPlacementMaterial() == normal;
+		}
+
 		boolean isAt(Block block) {
-			return block.getType() == type();
+			return normal == null ? block.getType() == type() : is(block.getBlockData());
 		}
 
 		@Override
 		public String toString() {
-			return name + " " + front.name().toLowerCase(Locale.ROOT) + (isSolid ? "" : " " + SOFT);
+			String more = normal != null ? " " + normal.name().toLowerCase(Locale.ROOT) : isSolid ? "" : " " + SOFT;
+			return name + " " + front.name().toLowerCase(Locale.ROOT) + more;
 		}
 	}
 
@@ -74,6 +91,8 @@ final class ModelBlocks {
 
 	private static final String KEY = "model";
 	private static final NamespacedKey MARKER = new NamespacedKey(Marks.NAMESPACE, "model");
+	/** So often it looks whether the normal ones are still there. Players don't see a difference, so there's no hurry. */
+	private static final int LOOK_TICKS = 20;
 
 	private final Platform platform;
 	/** Finds the block with a name, or null when no script has it now. */
@@ -81,13 +100,14 @@ final class ModelBlocks {
 	private final Map<Block, Shown> all = new HashMap<>();
 	/** From new parts of worlds. Each one says which block is there. */
 	private final List<Marker> markers = new ArrayList<>();
+	private int ticks;
 
 	ModelBlocks(Platform platform, Function<String, ScriptBlock> named) {
 		this.platform = platform;
 		this.named = named;
 	}
 
-	/** Whether one of them can be there. */
+	/** Whether one with a 3D model can be there. */
 	static boolean isInvisible(Material type) {
 		return type == Material.BARRIER || type == Material.STRUCTURE_VOID;
 	}
@@ -143,7 +163,8 @@ final class ModelBlocks {
 	 * it's loaded.
 	 */
 	static void put(LimitedRegion region, int x, int y, int z, Model model) {
-		region.setType(x, y, z, model.type());
+		// A normal one is there already, with everything in it.
+		if (model.normal == null) region.setType(x, y, z, model.type());
 		region.spawn(new Location(region.getWorld(), x + 0.5, y + 0.5, z + 0.5), Marker.class, marker ->
 				marker.getPersistentDataContainer().set(MARKER, PersistentDataType.STRING, model.toString()));
 	}
@@ -162,19 +183,36 @@ final class ModelBlocks {
 		marker.remove();
 	}
 
-	/** The name of the own block that an invisible one is, or null when it's just that. */
-	String at(Block invisible) {
-		Shown shown = all.get(invisible);
-		return shown == null ? null : shown.model.name;
+	/** Whether there's one in the loaded parts of the worlds. */
+	boolean hasAny() {
+		return !all.isEmpty();
 	}
 
-	/** Where the front of the one in this place looks to, or null when there's none. */
-	BlockFace frontAt(Block invisible) {
-		Shown shown = all.get(invisible);
-		return shown == null ? null : shown.model.front;
+	/** The name of the own block in this place, or null when there's none. */
+	String at(Block block) {
+		Shown shown = all.get(block);
+		return shown == null || !shown.model.isAt(block) ? null : shown.model.name;
 	}
 
-	/** Says which own block the next invisible one in this place is. */
+	/** Whether there was one until this moment. */
+	boolean wasAt(BlockState before) {
+		Shown shown = all.get(before.getBlock());
+		return shown != null && shown.model.is(before.getBlockData());
+	}
+
+	/** Whether a normal one would turn into this. Then nobody knows any more that it was special. */
+	boolean isLost(Block block, BlockData now) {
+		Shown shown = all.get(block);
+		return shown != null && shown.model.normal != null && shown.model.isAt(block) && !shown.model.is(now);
+	}
+
+	/** Where the front of the 3D model in this place looks to, or null when there's none. */
+	BlockFace frontAt(Block block) {
+		Shown shown = all.get(block);
+		return shown == null || shown.model.normal != null ? null : shown.model.front;
+	}
+
+	/** Says which own block the next one in this place is. */
 	void put(Block block, Model model) {
 		forget(block);
 		all.put(block, new Shown(model));
@@ -193,7 +231,9 @@ final class ModelBlocks {
 		List<Marker> found = List.copyOf(markers);
 		markers.clear();
 		found.forEach(this::replace);
-		all.entrySet().stream().filter(each -> !isFine(each.getKey(), each.getValue())).map(Map.Entry::getKey).toList().forEach(this::check);
+		boolean isTime = ++ticks % LOOK_TICKS == 0;
+		all.entrySet().stream().filter(each -> each.getValue().model.normal == null ? !isFine(each.getKey(), each.getValue()) : isTime)
+				.map(Map.Entry::getKey).toList().forEach(this::check);
 	}
 
 	private boolean isFine(Block block, Shown shown) {
@@ -218,14 +258,16 @@ final class ModelBlocks {
 			forget(block);
 			return;
 		}
+		// Whatever its script says now: there can be something inside, so it stays what it is.
+		if (shown.model.normal != null) return;
 		ScriptBlock own = named.apply(shown.model.name);
 		if (own != null && !own.look().isModel()) {
-			// It has pictures now, so it's a mushroom block from now on.
+			// It has pictures now, or it's a normal block.
 			platform.blocks().put(own, block, shown.model.front);
 			return;
 		}
 		if (own != null && own.isSolid != shown.model.isSolid) {
-			Model model = new Model(own.name, shown.model.front, own.isSolid);
+			Model model = new Model(own.name, shown.model.front, own.isSolid, null);
 			BlockVariables.keep(block, () -> block.setType(model.type()));
 			put(block, model);
 			shown = all.get(block);
@@ -277,7 +319,7 @@ final class ModelBlocks {
 		forEach(file, (place, model) -> {
 			Block block = corner.getBlock().getRelative(place.getBlockX(), place.getBlockY(), place.getBlockZ());
 			// The server leaves structure void out of its files.
-			block.setType(model.type());
+			if (model.normal == null) block.setType(model.type());
 			put(block, model);
 			check(block);
 		});

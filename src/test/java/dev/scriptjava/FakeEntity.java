@@ -3,8 +3,11 @@ package dev.scriptjava;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.bukkit.Location;
@@ -25,6 +28,12 @@ final class FakeEntity implements InvocationHandler {
 	Player killer;
 	/** When it's an arrow. */
 	ProjectileSource shooter;
+	double size = 1;
+	/** In ticks. */
+	int age;
+	/** Whether a player is near enough to see it. */
+	boolean isSeen = true;
+	final List<FakeEntity> riders = new ArrayList<>();
 	private final Class<? extends Entity> type;
 	private final Entity entity;
 	private final UUID id = UUID.randomUUID();
@@ -81,12 +90,29 @@ final class FakeEntity implements InvocationHandler {
 				return null;
 			}
 			case "addPassenger" -> {
-				((FakeSender) Proxy.getInvocationHandler(args[0])).vehicle = entity;
+				if (Proxy.getInvocationHandler(args[0]) instanceof FakeEntity rider) riders.add(rider);
+				else ((FakeSender) Proxy.getInvocationHandler(args[0])).vehicle = entity;
 				return true;
 			}
 			case "teleport" -> {
 				place = ((Location) args[0]).clone();
+				riders.forEach(rider -> rider.place = place.clone());
 				return true;
+			}
+			case "getTicksLived" -> {
+				return age;
+			}
+			case "getTrackedBy" -> {
+				return isSeen ? Set.of(FakeSender.player("Viewer").player()) : Set.of();
+			}
+			case "getBodyYaw" -> {
+				return changes.getOrDefault("setBodyYaw", place.getYaw());
+			}
+			case "isCustomNameVisible" -> {
+				return changes.getOrDefault("setCustomNameVisible", false);
+			}
+			case "getName" -> {
+				return type.getSimpleName();
 			}
 			case "setRotation" -> {
 				place.setYaw((float) args[0]);

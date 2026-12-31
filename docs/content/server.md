@@ -326,7 +326,108 @@ public class Suggestions extends Script {
 - Discord's own styles work, like `**bold**`. Nobody gets a ping, whatever players write.
 - The server doesn't wait for Discord. When there are a lot of messages, some of them go together in one.
 
-This only goes one way. To get messages from Discord to the server, you need a bot.
+This only goes one way. To also get messages from Discord to the server, you need [a bot](#discord-bot).
+
+## discord bot
+
+<!-- search: bot token bridge both ways read hear slash command role staff admin status presence reply picture channel id intent jda discordsrv -->
+
+With a bot, your server also hears what people write on Discord, and there can be commands for them. This is how you get one:
+
+1. Open [Discord's page for developers](https://discord.com/developers/applications), click on "New Application" and give your bot a name.
+2. On the page "Bot", click on "Reset Token" and copy the token. Whoever has it can do everything that your bot can, so don't show it to others.
+3. On the same page, turn on "Message Content Intent" and save. Without it, your bot can't read messages.
+4. On Discord, open your settings and turn on "Developer Mode" under "Advanced". Then right click on a channel and choose "Copy Channel ID".
+5. Put the token and the id in the settings of a script like this one, here in `settings/DiscordTalk.yml`. Then the console shows a link. Open it to add the bot to your Discord server. If the channel is private, let the bot in there too.
+
+```java
+public class DiscordTalk extends Script {
+	private final String token = setting("bot token", "", "The secret token of your bot");
+	private final String channel = setting("channel", "", "The id of the channel on Discord");
+
+	@Override
+	public void load() {
+		if (token.isEmpty() || channel.isEmpty()) return;
+		DiscordBot bot = discordBot(token);
+
+		bot.onMessage(channel, message -> {
+			String text = message.text().replace("\n", " "); // All in one line
+			broadcast("<#5865F2>" + escape(message.name()) + ": <white>" + escape(text));
+		});
+		on(AsyncChatEvent.class, EventPriority.MONITOR, event -> {
+			if (!event.isCancelled()) bot.send(channel, event.getPlayer(), plain(event.message()));
+		});
+	}
+}
+```
+
+Put `escape` around everything that comes from Discord, like around [what players wrote](messages.md#what-players-wrote). Without it, someone there could write a text in your chat that runs a command when an admin clicks on it. And with a second line, they could write one that looks like it's from someone else. [`scripts/DiscordBridge.java`](scripts.md#discordbridgejava) is a bigger one, with settings for the texts.
+
+This one has commands on Discord:
+
+```java
+public class DiscordCommands extends Script {
+	private final String token = setting("bot token", "", "The secret token of your bot");
+
+	@Override
+	public void load() {
+		if (token.isEmpty()) return;
+		DiscordBot bot = discordBot(token);
+
+		bot.command("players", "Who is playing now?", use -> {
+			use.reply(players().size() + " players are online.");
+		});
+
+		bot.command("tell", "<player> <message...>", "Writes to someone in the game", (use, args) -> {
+			send(args.player("player"), "<#5865F2>" + escape(use.name()) + " to you: <white>" + escape(args.text("message")));
+			use.replyPrivately("They got your message.");
+		});
+
+		bot.command("kick", "<player> [reason...]", "Kicks a player", (use, args) -> {
+			Player player = args.player("player");
+			player.kick(text("<red>" + escape(args.text("reason", "Bye!"))));
+			use.reply(use.name() + " kicked " + player.getName() + ".");
+		}).onlyFor("Staff");
+
+		// What's below the name of the bot
+		every(minutes(1), () -> bot.status(players().size() + " players"));
+	}
+}
+```
+
+- The arguments are [like in the game](commands.md#arguments), all of them in `< >` or `[ ]`. Only places, directions, entities and `@a` don't work here.
+- Always give an answer, because Discord waits for it. Everyone sees a `reply`, and only who used the command sees `replyPrivately`.
+- `onlyFor` is for roles on Discord, by their name or id, and `hasRole` too. When your bot is on more than one Discord server, only ids work, because everyone can call a role like yours on a server of their own.
+- When you don't see a new command, restart Discord.
+
+Without a channel, `onMessage` hears all that the bot can see. This script answers people there, and writes the ids that you need for other scripts in the console:
+
+```java
+public class DiscordHelper extends Script {
+	private final String token = setting("bot token", "", "The secret token of your bot");
+
+	@Override
+	public void load() {
+		if (token.isEmpty()) return;
+
+		discordBot(token).onMessage(message -> {
+			log(message.name() + " (" + message.userId() + ") writes in the channel " + message.channelId());
+
+			if (message.text().equalsIgnoreCase("ip")) {
+				message.reply("You can play at **play.example.com**!");
+			}
+			if (message.text().contains("discord.gg/") && !message.hasRole("Staff")) {
+				message.reply("Please don't invite people to other places.");
+			}
+		});
+	}
+}
+```
+
+- `message.files()` has the links of pictures and other files.
+- What bots and webhooks write doesn't get to your script. Otherwise two of them could answer each other forever.
+- Nobody gets a ping, whatever players write.
+- Several scripts can use the same bot, with the same token. It stays online when they load again.
 
 ## other servers
 

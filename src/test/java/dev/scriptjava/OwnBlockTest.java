@@ -413,9 +413,7 @@ class OwnBlockTest extends RunningScriptTest {
 	}
 
 	private BlockBreakEvent breakBlock(Block block) {
-		BlockBreakEvent event = new BlockBreakEvent(block, player);
-		platform.fire(event);
-		return event;
+		return platform.blocks.breakIt(player, block);
 	}
 
 	private List<String> dropped() {
@@ -427,18 +425,30 @@ class OwnBlockTest extends RunningScriptTest {
 	@Test
 	void theBlockItselfFallsOut() throws Throwable {
 		startWithRuby();
-		BlockBreakEvent event = breakBlock(place);
-		assertFalse(event.isDropItems());
-		assertEquals(0, event.getExpToDrop());
+		assertEquals(0, breakBlock(place).getExpToDrop());
 		assertEquals(List.of("TRIAL_KEY <red>Ruby ore at 1 64 1"), dropped());
 		assertEquals(List.of("broken OAK_PLANKS at 1 64 1"), platform.blocks.sounds);
 		steve.mode = GameMode.CREATIVE;
 		breakBlock(place);
 		assertEquals(List.of(), dropped());
+		steve.mode = GameMode.SURVIVAL;
 		Block stone = world.block(9, 9, 9);
 		stone.setType(Material.STONE);
-		assertTrue(breakBlock(stone).isDropItems());
+		breakBlock(stone);
+		assertEquals(List.of(), dropped());
 		assertEquals(2, platform.blocks.sounds.size());
+	}
+
+	/** Some plugins only ask whether someone could break it, with an event of their own. */
+	@Test
+	void nothingFallsOutWhenNobodyBreaksIt() throws Throwable {
+		startWithRuby();
+		platform.fire(new BlockBreakEvent(place, player));
+		assertEquals(List.of(), dropped());
+		Block stone = world.block(9, 9, 9);
+		stone.setType(Material.STONE);
+		breakBlock(stone);
+		assertEquals(List.of(), dropped());
 	}
 
 	@Test

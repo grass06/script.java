@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Registry;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.EventHandler;
@@ -45,6 +46,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 	private WebPages pages;
 	private PackDelivery delivery;
 	private VsCode vscode;
+	private DiscordBots discordBots;
 
 	@Override
 	public void onEnable() {
@@ -96,12 +98,14 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		OwnBlocks blocks = platform.blocks();
 		blocks.read();
 		OwnBlocks.current = blocks;
-		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info, blocks::known);
+		pack = new PackFolder(getDataPath().resolve("pack"), getLogger()::info, blocks::known, name -> Registry.SOUND_EVENT.get(name) != null);
 		PackFolder.current = pack;
+		ScriptModels.watch(platform, this);
 		Toasts.current = new Toasts(new BukkitAdvancements(), getLogger()::warning);
 		Advancements.current = platform.advancements();
 		pages = new WebPages(pack, platform.websites(), settings, getServer().getPort(), getLogger()::warning);
 		WebPages.current = pages;
+		discordBots = platform.discordBots();
 		// A script that loads again takes its pages away and puts them back.
 		platform.websites().whenChanged(() -> {
 			if (isEnabled()) getServer().getScheduler().runTask(this, pages::update);
@@ -216,6 +220,7 @@ public final class ScriptJava extends JavaPlugin implements Listener {
 		OwnBlocks.current.close();
 		if (Script.vars.isDirty()) save();
 		Discord.finish(LAST_WORDS);
+		discordBots.close();
 		pages.close();
 		vscode.close();
 		compiler.close();

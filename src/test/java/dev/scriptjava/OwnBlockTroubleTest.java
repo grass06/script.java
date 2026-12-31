@@ -226,13 +226,8 @@ class OwnBlockTroubleTest extends RunningScriptTest {
 		assertTrue(BlockVariables.of(place).has("owner"));
 	}
 
-	private BlockState state(Block block) {
-		Material type = block.getType();
-		return FakeWorld.proxy(BlockState.class, (_, method, _) -> switch (method.getName()) {
-			case "getType" -> type;
-			case "getBlock" -> block;
-			default -> throw new UnsupportedOperationException(method.toString());
-		});
+	private static BlockState state(Block block) {
+		return FakeBlocks.state(block, block.getType());
 	}
 
 	/** The server puts everything that's left in this list into the world. */
@@ -290,7 +285,7 @@ class OwnBlockTroubleTest extends RunningScriptTest {
 		begin();
 		ruby.place(place);
 		runtime.listen(BlockBreakEvent.class, EventPriority.HIGHEST, event -> event.setCancelled(true));
-		platform.fire(new BlockBreakEvent(place, player));
+		platform.blocks.breakIt(player, place);
 		assertTrue(ruby.is(place));
 		assertEquals(List.of(), platform.blocks.dropped);
 	}

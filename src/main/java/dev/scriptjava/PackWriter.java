@@ -7,6 +7,9 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.scriptjava.BlockKinds.Known;
 import dev.scriptjava.BlockKinds.Look;
+import dev.scriptjava.Blockbench.Project;
+import dev.scriptjava.Blueprint.Bone;
+import dev.scriptjava.Blueprint.Cube;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -23,6 +26,7 @@ import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.bukkit.NamespacedKey;
+import org.joml.Vector3f;
 
 /**
  * Makes the resource pack. Each file gets the small JSON files around it that Minecraft wants, for everything a script can do
@@ -86,6 +90,7 @@ final class PackWriter {
 		switch (file.kind()) {
 			case PICTURE -> addPicture(file);
 			case MODEL -> addModel(file, pictures);
+			case PROJECT -> addProject(file, Blockbench.read(file, pictures));
 			case SOUND -> {
 				put(ASSETS + "sounds/" + file.key() + ".ogg", file.content());
 				sounds.put(file.key(), """
@@ -167,16 +172,78 @@ final class PackWriter {
 		addItem("model/" + file.key(), model(file, pictures).toString());
 	}
 
+	/** Its pictures, each bone alone for what's in the world, and everything in one piece for items. */
+	void addProject(PackFile file, Project project) {
+		project.textures().forEach((number, texture) -> {
+			String path = ASSETS + "textures/" + paintings(file) + number + ".png";
+			put(path, texture.png());
+			if (texture.animation() != null) put(path + ".mcmeta", texture.animation());
+		});
+		String pictures = Marks.NAMESPACE + ":" + paintings(file);
+		for (Bone bone : project.blueprint().bones()) {
+			if (bone.look() == null) continue;
+			String name = bone.look().getKey();
+			put(ASSETS + "models/item/" + name + ".json", CubeModel.write(CubeModel.placed(bone.cubes(), 1 / bone.scale(), new Vector3f()), pictures, true).toString());
+			// It gets red when someone hits it.
+			put(ASSETS + "items/" + name + ".json", """
+					{"model": {"type": "minecraft:model", "model": "%s:item/%s", "tints": [{"type": "minecraft:custom_model_data", "index": 0, "default": -1}]}}"""
+					.formatted(Marks.NAMESPACE, name));
+		}
+		addItem("whole/" + file.key(), inHands(CubeModel.write(forItems(project), pictures, false), project).toString());
+	}
+
+	/** Where the pictures of a project are. One next to it can have the same name. */
+	private static String paintings(PackFile project) {
+		return "item/" + project.key() + ".bbmodel/";
+	}
+
+	/** In the size that it was made for, or so that it fits into a slot. */
+	private static List<Cube> forItems(Project project) {
+		List<Cube> cubes = asBlock(project);
+		if (project.isBlock()) return CubeModel.placed(cubes, 1 / CubeModel.scale(cubes), new Vector3f());
+		Vector3f[] around = CubeModel.around(cubes);
+		Vector3f size = new Vector3f(around[1]).sub(around[0]);
+		float fitting = Blueprint.BLOCK / Math.max(size.x, Math.max(size.y, size.z));
+		return CubeModel.placed(cubes, fitting, new Vector3f(around[0]).add(around[1]).mul(-fitting / 2));
+	}
+
+	/** In its real size, standing on the ground of a block. */
+	private static List<Cube> asBlock(Project project) {
+		return CubeModel.placed(project.blueprint().whole(), 1, new Vector3f(0, -CubeModel.MIDDLE, 0));
+	}
+
+	/** Says how it's held and how it looks in a menu, when Blockbench doesn't. */
+	private static JsonObject inHands(JsonObject model, Project project) {
+		if (project.display() != null) model.add("display", project.display());
+		else model.addProperty("parent", "minecraft:block/block");
+		return model;
+	}
+
+	private static JsonObject block(PackFile file, Function<String, PackFile> pictures) {
+		if (file.kind() != PackFile.Kind.PROJECT) {
+			JsonObject model = model(file, pictures);
+			if (!model.has("parent")) model.addProperty("parent", "minecraft:block/block");
+			return model;
+		}
+		Project project = Blockbench.read(file, pictures);
+		List<Cube> cubes = asBlock(project);
+		if (CubeModel.scale(cubes) > 1) {
+			throw new IllegalArgumentException(file.name() + " is too big for a block. It can be 3 blocks wide, and 2 blocks high. Without a block it can have any size: model(place, \""
+					+ file.name() + "\")");
+		}
+		return inHands(CubeModel.write(cubes, Marks.NAMESPACE + ":" + paintings(file), false), project);
+	}
+
 	/** Blockbench doesn't know what the pictures will be called, so their names have to change. */
 	private static JsonObject model(PackFile file, Function<String, PackFile> pictures) {
 		JsonObject model;
 		try {
 			model = JsonParser.parseString(new String(file.content(), StandardCharsets.UTF_8)).getAsJsonObject();
 		} catch (JsonParseException | IllegalStateException e) {
-			throw new IllegalArgumentException(file.name() + " isn't a model. In Blockbench it's File > Export > Export Block/Item Model.");
+			throw new IllegalArgumentException(file.name() + " isn't a model. Put the project of Blockbench itself in the folder, as a .bbmodel file.");
 		}
 		if (!model.has("elements") && !model.has("parent")) {
-			throw new IllegalArgumentException(file.name() + " isn't a model for items. In Blockbench it's File > Export > Export Block/Item Model.");
+			throw new IllegalArgumentException(file.name() + " isn't a model for items and blocks. Put the project of Blockbench itself in the folder, as a .bbmodel file.");
 		}
 		if (model.get("textures") instanceof JsonObject textures) {
 			String folder = file.name().substring(0, file.name().lastIndexOf('/') + 1);
@@ -199,9 +266,7 @@ final class PackWriter {
 		Look look = block.look();
 		JsonObject model;
 		if (look.isModel()) {
-			model = model(files.apply(look.side()), pictures);
-			// It says how big it is in a hand and in a menu, when Blockbench doesn't.
-			if (!model.has("parent")) model.addProperty("parent", "minecraft:block/block");
+			model = block(files.apply(look.side()), pictures);
 		} else {
 			model = cube(look, files);
 		}

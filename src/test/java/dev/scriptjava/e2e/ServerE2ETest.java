@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.scriptjava.Examples;
+import dev.scriptjava.FakeProject;
 import dev.scriptjava.TestWebsite;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -1811,7 +1812,8 @@ class ServerE2ETest {
 			String joined = website.requests.getFirst().text();
 			assertTrue(joined.startsWith("{\"content\":\"Steve joined the game\","), joined);
 			String said = website.requests.getLast().text();
-			assertTrue(said.startsWith("{\"content\":\"hello **you**\",\"username\":\"Steve\",\"avatar_url\":\"https://mc-heads.net/avatar/"), said);
+			assertTrue(said.startsWith("{\"username\":\"Steve\",\"avatar_url\":\"https://mc-heads.net/avatar/"), said);
+			assertTrue(said.contains(",\"content\":\"hello **you**\","), said);
 			server.run("robot Steve use e2escore");
 			server.waitFor("[Online] Saved[rank=3, key=Bearer 1]");
 			String score = website.requests.getLast().text();
@@ -2379,6 +2381,17 @@ class ServerE2ETest {
 										husk.remove();
 									}
 								}
+								case "farm" -> {
+									Location place = player.getLocation();
+									Chicken chicken = world.spawn(place, Chicken.class);
+									ScriptMob<Zombie> zombies = customMob("e2efarm", Zombie.class, "");
+									// Some small ones ride on a chicken when there's one.
+									later(2, () -> {
+										for (int i = 0; i < 2000; i++) zombies.spawn(place).remove();
+										log("chicken " + chicken.isValid() + ", a mount " + chicken.isChickenJockey() + ", " + chicken.getPassengers().size() + " riders");
+										chicken.remove();
+									});
+								}
 								case "many" -> {
 									Location place = player.getLocation();
 									ScriptMob<Spider> spiders = customMob("e2espider", Spider.class, "");
@@ -2420,6 +2433,8 @@ class ServerE2ETest {
 		server.waitFor("[Mobs] still 1");
 		assertEquals(List.of("NATURAL true", "SPAWNER false"), loggedBy("Mobs", server.run("robot Steve use e2eking natural")));
 		assertEquals(List.of("900 new, 0 strange, 300 bows", "0 left"), loggedBy("Mobs", server.run("robot Steve use e2eking many")));
+		server.send("robot Steve use e2eking farm");
+		server.waitFor("[Mobs] chicken true, a mount false, 0 riders");
 
 		// It's still the same one after a reload.
 		server.send("script reload Mobs");
@@ -3180,6 +3195,8 @@ class ServerE2ETest {
 						playerCommand("e2eheal", (player, args) -> {
 							log(player.getHealth());
 							player.setHealth(20);
+							// Otherwise only the bigger one of two hits counts, when they're at nearly the same time.
+							player.setMaximumNoDamageTicks(0);
 						});
 						on(EntityDamageByEntityEvent.class, EventPriority.MONITOR, event -> {
 							if (event.getEntity() instanceof Player) log(plain(event.getDamager().name()) + " took " + event.getDamage());
@@ -3707,6 +3724,202 @@ class ServerE2ETest {
 		reloadAll();
 	}
 
+	/** Mobs, NPCs and other things that look like a project of Blockbench. */
+	@Test
+	@Order(125)
+	void mobsHave3dModels() throws Exception {
+		loadRobot();
+		Path model = Files.createDirectories(scripts.resolveSibling("pack")).resolve("robot.bbmodel");
+		Files.write(model, FakeProject.robot().bytes());
+		reloadAll();
+		String code = """
+				public class Golems extends Script {
+					private final World world = world("world");
+					private final Location place = new Location(world, 104.5, -63, 104.5);
+					private ScriptMob<Zombie> golem;
+					private Npc guard;
+
+					@Override
+					public void load() {
+						golem = customMob("e2egolem", Zombie.class, "<gold>Golem", zombie -> zombie.getEquipment().setItemInMainHand(ItemStack.of(Material.DIAMOND_SWORD)))
+								.health(40).model("robot.bbmodel");
+						playerCommand("e2egolem <do>", (player, args) -> steps(() -> run(player, args[0])));
+					}
+
+					private void run(Player player, String what) {
+						Zombie zombie = golem.all().isEmpty() ? null : golem.all().getFirst();
+						switch (what) {
+							case "spawn" -> {
+								zombie = golem.spawn(place);
+								pause(4);
+								log(look(zombie) + ", " + parts(world).stream().filter(each -> each.getTrackedBy().contains(player)).count() + " seen");
+							}
+							case "walk" -> {
+								UUID before = seat(world).getUniqueId();
+								zombie.getPathfinder().moveTo(place.clone().add(8, 0, 0));
+								pause(30);
+								// Sometimes it has other ideas where to go.
+								log("moved " + (zombie.getLocation().distance(place) > 0.5) + ", same seat " + before.equals(seat(world).getUniqueId())
+										+ ", near " + (seat(world).getLocation().distance(zombie.getLocation()) < 1));
+								log("arms " + (turned(3) + turned(4) > 5));
+								zombie.getPathfinder().stopPathfinding();
+							}
+							case "attack" -> {
+								player.setGameMode(GameMode.SURVIVAL);
+								zombie.attack(player);
+								player.setGameMode(GameMode.CREATIVE);
+								pause(5);
+								log("arm " + (turned(4) > 50));
+							}
+							case "animate" -> {
+								animate(zombie, "wave");
+								pause(10);
+								log("other arm " + (turned(3) > 100));
+							}
+							case "hurt" -> {
+								zombie.damage(1);
+								pause(3);
+								String red = colors();
+								pause(12);
+								log(red + " " + colors());
+							}
+							case "travel" -> {
+								zombie.teleport(place.clone().add(40, 0, 0));
+								pause(4);
+								log(look(zombie));
+								Location nether = world("world_nether").getSpawnLocation();
+								nether.getChunk().setForceLoaded(true);
+								zombie.teleport(nether);
+								pause(4);
+								zombie = golem.all().getFirst();
+								log(parts(world).size() + " left, " + look(zombie));
+								zombie.teleport(place);
+								nether.getChunk().setForceLoaded(false);
+								pause(4);
+							}
+							case "die" -> {
+								zombie.setHealth(0);
+								pause(25);
+								log(golem.all().size() + " golems, " + zombie.isValid() + ", " + parts(world).size() + " parts");
+								pause(20);
+								log(parts(world).size() + " parts");
+							}
+							case "guard" -> {
+								guard = npc(place, "Guard").model("robot.bbmodel").size(2).onClick(clicker -> log("clicked by " + clicker.getName()));
+								pause(4);
+								log(look(guard.entity()) + ", scale " + seat(world).getPassengers().stream().filter(ItemDisplay.class::isInstance)
+										.map(each -> ((ItemDisplay) each).getTransformation().getScale().x).distinct().toList());
+							}
+							case "windmill" -> {
+								guard.remove();
+								log(parts(world).size() + " parts");
+								model(place, "robot.bbmodel").onClick(clicker -> log("windmill clicked by " + clicker.getName()));
+								pause(4);
+								log(parts(world).size() + " parts");
+							}
+							case "pet" -> {
+								Wolf pet = customMob("e2epet", Wolf.class, "").model("robot.bbmodel").size(0.5).spawn(place);
+								pause(4);
+								log(high(pet));
+								pet.getAttribute(Attribute.SCALE).setBaseValue(2);
+								pause(4);
+								log(high(pet) + ", scale " + parts(world).stream().filter(each -> pet.getLocation().distance(each.getLocation()) < 1)
+										.map(each -> each.getTransformation().getScale().x).distinct().sorted().toList());
+								pet.remove();
+							}
+							case "look" -> log(look(zombie));
+							case "clear" -> golem.all().forEach(Entity::remove);
+						}
+					}
+
+					private static List<Display> parts(World world) {
+						return List.copyOf(world.getEntitiesByClass(Display.class));
+					}
+
+					/** What the others ride on. */
+					private static Entity seat(World world) {
+						return parts(world).stream().filter(each -> !each.getPassengers().isEmpty()).findFirst().orElse(null);
+					}
+
+					private static String look(Entity mob) {
+						ItemMeta held = ((LivingEntity) mob).getEquipment().getItemInMainHand().getItemMeta();
+						Entity seat = seat(mob.getWorld());
+						return (mob.isInvisible() ? "invisible" : "visible") + (held == null ? "" : " with " + (held.hasItemModel() ? held.getItemModel() : "a sword"))
+								+ ", " + (seat == null ? "no seat" : seat.getPassengers().size() + " riders, "
+								+ seat.getPassengers().stream().filter(each -> each.getLocation().distance(seat.getLocation()) < 0.01 && !each.isPersistent()).count() + " there, "
+								+ Math.round(seat.getLocation().distance(mob.getLocation()) * 10) / 10.0 + " above")
+								+ ", " + high(mob);
+					}
+
+					private static String high(Entity mob) {
+						return Math.round(mob.getHeight() * 100) / 100.0 + " high";
+					}
+
+					private ItemDisplay bone(int number) {
+						return (ItemDisplay) seat(world).getPassengers().get(number);
+					}
+
+					/** How many degrees a bone is turned compared to the legs. */
+					private double turned(int number) {
+						double angle = Math.toDegrees(bone(0).getTransformation().getLeftRotation().conjugate().mul(bone(number).getTransformation().getLeftRotation()).angle());
+						return Math.min(angle, 360 - angle);
+					}
+
+					private String colors() {
+						return bone(0).getItemStack().getItemMeta().hasCustomModelDataComponent() ? "red" : "normal";
+					}
+				}
+				""";
+		load("Golems", code);
+		server.run("robot Steve join");
+		server.run("gamemode creative Steve");
+		server.run("tp Steve 104.5 -63 100.5");
+		server.run("script run later(15, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
+		server.run("minecraft:kill @e[type=!player]");
+
+		String usual = "invisible with minecraft:air, 6 riders, 6 there, 0.5 above, 1.95 high";
+		assertEquals(usual + ", 7 seen", golem("spawn", 1).getFirst());
+		assertEquals(List.of("moved true, same seat true, near true", "arms true"), golem("walk", 2));
+		assertEquals(List.of("arm true"), golem("attack", 1));
+		assertEquals(List.of("other arm true"), golem("animate", 1));
+		assertEquals(List.of("red normal"), golem("hurt", 1));
+		assertEquals(List.of(usual, "0 left, " + usual), golem("travel", 2));
+
+		// The mob is still there after a reload, also when the script changes its mind about the model.
+		server.send("script reload Golems");
+		server.waitFor("Reloaded Golems");
+		server.run("script run later(5, () -> log(\"ready\"))");
+		server.waitFor("[run] ready");
+		assertEquals(List.of(usual), golem("look", 1));
+		load("Golems", code.replaceFirst("\\.model\\(\"robot.bbmodel\"\\)", ""));
+		assertEquals(List.of("visible with a sword, no seat, 1.95 high"), golem("look", 1));
+		load("Golems", code);
+		server.run("script run later(5, () -> log(\"ready\"))");
+		server.waitFor("[run] ready");
+		assertEquals(List.of("0 golems, false, 6 parts", "0 parts"), golem("die", 2));
+
+		assertEquals(List.of("invisible, 6 riders, 6 there, 0.5 above, 4.0 high, scale [2.0]"), golem("guard", 1));
+		assertEquals(List.of("clicked by Steve"), loggedBy("Golems", server.run("robot Steve touch Guard right")));
+		assertEquals(List.of("0 parts", "6 parts"), golem("windmill", 2));
+		assertEquals(List.of("windmill clicked by Steve"), loggedBy("Golems", server.run("robot Steve touch interaction right")));
+		assertEquals(List.of("1.0 high", "4.0 high, scale [1.0, 2.0]"), golem("pet", 2));
+		assertHas(server.run("script info Golems"), "1 3D model");
+
+		server.run("robot Steve leave");
+		for (Path each : List.of(scripts.resolve("Golems.java"), scripts.resolve("Robot.java"), model)) Files.delete(each);
+		reloadAll();
+		assertEquals("0", valueOf("world(\"world\").getEntitiesByClass(Display.class).size()"));
+	}
+
+	/** Lets Steve do something with the golem, and waits until it said that many things about it. */
+	private static List<String> golem(String what, int lines) {
+		int before = loggedBy("Golems", server.allLines()).size();
+		server.send("robot Steve use e2egolem " + what);
+		waitUntil(() -> loggedBy("Golems", server.allLines()).size() >= before + lines);
+		return lastOf("Golems", lines);
+	}
+
 	/** For players they're like real ones, and those are right there to compare. */
 	@Test
 	@Order(125)
@@ -3721,6 +3934,7 @@ class ServerE2ETest {
 					private ScriptBlock vault;
 					private ScriptBlock oven;
 					private int broken;
+					private List<String> inEvent = List.of();
 
 					@Override
 					public void load() {
@@ -3739,6 +3953,8 @@ class ServerE2ETest {
 							likes.put(like, customBlock("e2e" + like, "minecraft:stone").like(like));
 						}
 						on(BlockBreakEvent.class, event -> broken = Bukkit.getCurrentTick());
+						// Some scripts put things right into the inventory there.
+						on(BlockDropItemEvent.class, event -> inEvent = event.getItems().stream().map(drop -> plain(drop.getItemStack().effectiveName())).sorted().toList());
 						playerCommand("e2erocks <do>", (player, args) -> {
 							switch (args[0]) {
 								case "ruby", "oven" -> {
@@ -3825,6 +4041,9 @@ class ServerE2ETest {
 						for (int i = 0; i < 40; i++) {
 							ruby.place(spot);
 							dig("iron_pickaxe[enchantments={fortune:3,efficiency:5}]");
+							for (Item gem : world.getEntitiesByClass(Item.class)) {
+								if (!gem.getLocation().getBlock().equals(spot)) lucky.add("in another place: " + gem.getX() + " " + gem.getY() + " " + gem.getZ());
+							}
 							lucky.add(lying());
 						}
 						log(lucky);
@@ -3834,6 +4053,11 @@ class ServerE2ETest {
 						ruby.place(spot);
 						console("setblock 162 -62 160 air destroy");
 						log(lying());
+						// This falls off when the block is gone.
+						ruby.place(spot);
+						spot.getRelative(BlockFace.UP).setType(Material.TORCH);
+						dig("iron_pickaxe");
+						log(lying() + " " + inEvent);
 						player.setGameMode(GameMode.CREATIVE);
 						ruby.place(spot);
 						dig("hand");
@@ -3957,7 +4181,7 @@ class ServerE2ETest {
 		server.send("robot Steve use e2erocks drops");
 		server.waitFor("[Rocks] AIR [] 0 XP");
 		assertEquals(List.of("[1 Gem] 5 XP", "[] 0 XP", "[1 Ruby ore] 0 XP", "[[1 Gem] 5 XP, [2 Gem] 5 XP, [3 Gem] 5 XP, [4 Gem] 5 XP]", "[1 E2evault] 0 XP",
-				"[1 Gem] 0 XP", "AIR [] 0 XP"), lastOf("Rocks", 7));
+				"[1 Gem] 0 XP", "[1 Gem, 1 Torch] 5 XP [Gem, Torch]", "AIR [] 0 XP"), lastOf("Rocks", 8));
 		server.send("robot Steve use e2erocks explode");
 		for (int i = 0; i < 2; i++) server.waitFor("[Rocks] AIR E2evault AIR [1 Dirt, 1 Gem] 0 XP");
 		server.send("robot Steve use e2erocks push");
@@ -4238,6 +4462,424 @@ class ServerE2ETest {
 		assertEquals(0, server.stop());
 		Files.delete(scripts.resolveSibling("blocks.yml"));
 		server.start();
+	}
+
+	/** Hoppers, chests and heads that are something special. They still work like always, and nothing that's in them gets lost. */
+	@Test
+	@Order(126)
+	void normalBlocksCanBeSpecial() throws Exception {
+		loadRobot();
+		String code = """
+				public class Special extends Script {
+					private static final String GLOBE = "b1dd4fe4a429abd665dfdb3e21321d6efa6a6b5e7b956db9c5d59c9efab25";
+					private final World world = world("world");
+					private final Block spot = world.getBlockAt(162, -62, 160);
+					private final Map<String, ScriptBlock> all = new HashMap<>();
+					private List<String> inEvent = List.of();
+					private int broken;
+
+					@Override
+					public void load() {
+						make(item(Material.HOPPER, "<gold>Fast hopper")).every(2, block -> ((Hopper) block.getState(false)).setTransferCooldown(0));
+						make(head(GLOBE, "<gold>Globe"));
+						make(item(Material.SPAWNER, "<gold>Zombies")).onPlace((player, block) -> {
+							CreatureSpawner spawner = (CreatureSpawner) block.getState();
+							spawner.setSpawnedType(EntityType.ZOMBIE);
+							spawner.update();
+							log("placed " + name(block));
+						});
+						for (Material type : List.of(Material.TORCH, Material.ANVIL, Material.OAK_SLAB, Material.CHEST, Material.CAMPFIRE, Material.SAND, Material.DIRT,
+								Material.COPPER_BLOCK, Material.GOLD_BLOCK, Material.STONE_PRESSURE_PLATE, Material.OAK_LEAVES)) {
+							make(item(type, "<gold>Special " + type));
+						}
+						on(BlockBreakEvent.class, event -> broken = Bukkit.getCurrentTick());
+						on(BlockDropItemEvent.class, event -> inEvent = event.getItems().stream().map(drop -> plain(drop.getItemStack().effectiveName())).distinct().sorted().toList());
+						playerCommand("e2especial <do> [what]", (player, args) -> steps(() -> {
+							switch (args[0]) {
+								// Paper ignores someone who clicks more than twice in 300 milliseconds, and the robot always uses both hands.
+								case "take" -> {
+									player.getInventory().setItemInMainHand(all.get(args[1]).item(5));
+									pause(7);
+									log("take " + args[1]);
+								}
+								case "look" -> {
+									pause(7);
+									log("look " + look(0) + " " + (world.getBlockAt(162, -63, 159).getState() instanceof CreatureSpawner spawner ? spawner.getSpawnedType() : "nothing")
+											+ " " + player.getInventory().getItemInMainHand().getAmount());
+								}
+								case "hand" -> log("hand " + plain(player.getInventory().getItemInMainHand().effectiveName()));
+								case "place" -> place();
+								case "drops" -> drops(player);
+								case "away" -> away();
+								case "nature" -> nature();
+								case "push" -> push();
+								case "speed" -> speed();
+								case "walk" -> walk(player);
+								case "copy" -> copy();
+								case "world" -> makeWorld();
+								case "wrong" -> wrong();
+								case "clear" -> {
+									area(world, 155, -63, 155, 195, -50, 170).fill(Material.AIR);
+									lying();
+								}
+							}
+						}));
+					}
+
+					private ScriptBlock make(ItemStack item) {
+						String name = item.getType().getKey().getKey();
+						ScriptBlock block = customBlock("e2e" + name, item).onStep((player, there) -> log("stepped on " + name));
+						all.put(name, block);
+						return block;
+					}
+
+					private static String name(Block block) {
+						ScriptBlock own = customBlock(block);
+						return block.getType() + (own == null ? "" : " " + plain(own.item().effectiveName()));
+					}
+
+					private List<String> look(int more) {
+						return area(world, 162 + more, -63, 157, 162 + more, -59, 163).blocks().stream().filter(block -> !block.isEmpty()).map(block -> name(block)).sorted().toList();
+					}
+
+					private void place() {
+						for (String what : List.of("hopper NORTH", "hopper EAST", "chest NORTH", "chest EAST", "oak_leaves NORTH", "player_head NORTH", "player_head EAST")) {
+							String[] words = what.split(" ");
+							all.get(words[0]).place(spot, BlockFace.valueOf(words[1]));
+							String more = switch (spot.getState()) {
+								case Skull head -> plain(head.customName()) + " " + head.getPlayerProfile().getTextures().getSkin().getPath().endsWith(GLOBE);
+								case Container box -> plain(box.customName());
+								default -> "-";
+							};
+							log("place " + spot.getBlockData().getAsString().replace("minecraft:", "") + " " + more);
+						}
+						spot.setType(Material.AIR);
+					}
+
+					/** Lets Steve break the block, and waits for it. */
+					private void dig(String tool) {
+						player("Steve").getInventory().setItemInMainHand(tool.equals("hand") ? null : item(tool));
+						broken = 0;
+						int start = Bukkit.getCurrentTick() + 1;
+						later(1, () -> console("robot Steve block left 162 -62 160 west"));
+						pauseUntil(() -> broken > 0 || Bukkit.getCurrentTick() > start + 100);
+						pause(1);
+					}
+
+					/** How many of everything lie around. They're gone then. */
+					private Map<String, Integer> lying() {
+						Map<String, Integer> found = new TreeMap<>();
+						for (Item item : world.getEntitiesByClass(Item.class)) {
+							found.merge(plain(item.getItemStack().effectiveName()), item.getItemStack().getAmount(), Integer::sum);
+							item.remove();
+						}
+						return found;
+					}
+
+					/** @param what a normal one when it's in capital letters */
+					private void fill(String what) {
+						if (all.containsKey(what)) all.get(what).place(spot);
+						else spot.setType(Material.valueOf(what));
+						switch (spot.getState()) {
+							case Container box -> {
+								List<ItemStack> things = List.of(ItemStack.of(Material.DIRT, 64), ItemStack.of(Material.DIRT, 64), all.get("hopper").item(3), ItemStack.of(Material.CHEST),
+										all.get("chest").item());
+								for (int i = 0; i < things.size(); i++) box.getInventory().setItem(i, things.get(i));
+							}
+							case Campfire fire -> {
+								fire.setItem(0, ItemStack.of(Material.BEEF));
+								fire.setCookTimeTotal(0, 600);
+								fire.update();
+							}
+							default -> throw new IllegalStateException(what);
+						}
+					}
+
+					private void drops(Player player) {
+						player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 10_000, 40));
+						for (String what : List.of("chest hand", "CHEST hand", "hopper wooden_pickaxe", "hopper hand", "campfire hand")) {
+							fill(what.split(" ")[0]);
+							dig(what.split(" ")[1]);
+							log("drops " + what + " " + lying() + " " + name(spot));
+							if (what.equals("chest hand")) log("drops in the event " + inEvent);
+						}
+						// It only gets its things when someone opens it.
+						for (String what : List.of("CHEST", "chest")) {
+							if (what.equals("chest")) all.get("chest").place(spot);
+							else spot.setType(Material.CHEST);
+							Chest chest = (Chest) spot.getState();
+							chest.setLootTable(org.bukkit.loot.LootTables.SIMPLE_DUNGEON.getLootTable(), 5);
+							chest.update();
+							dig("hand");
+							Map<String, Integer> found = lying();
+							log("loot " + found.remove(what.equals("chest") ? "Special CHEST" : "Chest") + " " + (found.size() > 2) + " " + found);
+						}
+						player.setGameMode(GameMode.CREATIVE);
+						fill("chest");
+						dig("hand");
+						log("drops creative " + lying());
+						fill("chest");
+						world.createExplosion(spot.getLocation().add(0.5, 2, 0.5), 4);
+						pause(2);
+						log("drops explosion " + lying());
+						fill("chest");
+						console("setblock 162 -62 160 air destroy");
+						log("drops command " + lying());
+						player.setGameMode(GameMode.SURVIVAL);
+						player.clearActivePotionEffects();
+					}
+
+					/** Water, and what they hang on. */
+					private void away() {
+						all.get("player_head").place(world.getBlockAt(162, -63, 162));
+						world.getBlockAt(162, -63, 164).setType(Material.WATER);
+						pause(30);
+						log("away " + lying() + " " + world.getBlockAt(162, -63, 162).getType());
+						area(world, 155, -63, 155, 170, -63, 172).fill(Material.AIR);
+						spot.getRelative(BlockFace.DOWN).setType(Material.STONE);
+						all.get("torch").place(spot);
+						spot.getRelative(BlockFace.DOWN).setType(Material.AIR);
+						pause(2);
+						log("away " + lying() + " " + spot.getType());
+					}
+
+					/** Copper gets old, grass grows over dirt, and sand falls down. */
+					private void nature() {
+						world.setTime(6000);
+						Block grass = world.getBlockAt(170, -63, 164);
+						grass.setType(Material.GRASS_BLOCK);
+						Block earth = grass.getRelative(BlockFace.WEST);
+						earth.setType(Material.DIRT);
+						Block special = grass.getRelative(BlockFace.EAST);
+						all.get("dirt").place(special);
+						// They only get old when there aren't many others.
+						List<Block> old = List.of(world.getBlockAt(170, -63, 156), world.getBlockAt(182, -63, 156));
+						List<Block> copper = List.of(world.getBlockAt(176, -63, 156), world.getBlockAt(188, -63, 156));
+						old.forEach(block -> block.setType(Material.COPPER_BLOCK));
+						copper.forEach(block -> all.get("copper_block").place(block));
+						int before = world.getGameRuleValue(GameRules.RANDOM_TICK_SPEED);
+						world.setGameRule(GameRules.RANDOM_TICK_SPEED, 4000);
+						pause(120);
+						world.setGameRule(GameRules.RANDOM_TICK_SPEED, before);
+						log("nature " + name(earth) + ", " + name(special) + ", " + old.stream().anyMatch(block -> block.getType() != Material.COPPER_BLOCK) + ", "
+								+ copper.stream().map(block -> name(block)).distinct().toList());
+						Block high = world.getBlockAt(180, -60, 162);
+						Block next = world.getBlockAt(184, -60, 162);
+						all.get("sand").place(high);
+						next.setType(Material.SAND);
+						pause(30);
+						log("nature " + name(high) + ", " + name(next));
+					}
+
+					private void push() {
+						Block piston = world.getBlockAt(170, -62, 160);
+						Block power = piston.getRelative(BlockFace.WEST);
+						Block front = piston.getRelative(BlockFace.EAST);
+						for (boolean isSpecial : List.of(false, true)) {
+							piston.setBlockData(Bukkit.createBlockData("piston[facing=east]"));
+							if (isSpecial) all.get("gold_block").place(front);
+							else front.setType(Material.GOLD_BLOCK);
+							power.setType(Material.REDSTONE_BLOCK);
+							pause(5);
+							log("push " + name(front) + ", " + name(front.getRelative(BlockFace.EAST)));
+							area(world, 169, -62, 160, 172, -62, 160).fill(Material.AIR);
+						}
+					}
+
+					/** Each hopper between two chests. */
+					private void speed() {
+						List<Block> hoppers = List.of(world.getBlockAt(184, -62, 160), world.getBlockAt(187, -62, 160));
+						for (Block hopper : hoppers) {
+							hopper.getRelative(BlockFace.UP).setType(Material.CHEST);
+							hopper.getRelative(BlockFace.DOWN).setType(Material.CHEST);
+						}
+						hoppers.getFirst().setType(Material.HOPPER);
+						all.get("hopper").place(hoppers.getLast());
+						for (Block hopper : hoppers) {
+							for (int i = 0; i < 5; i++) ((Chest) hopper.getRelative(BlockFace.UP).getState()).getInventory().addItem(ItemStack.of(Material.DIRT, 64));
+						}
+						pause(80);
+						List<Integer> moved = hoppers.stream().map(hopper -> Stream.of(((Chest) hopper.getRelative(BlockFace.DOWN).getState()).getInventory().getContents())
+								.filter(Objects::nonNull).mapToInt(ItemStack::getAmount).sum()).toList();
+						log("speed " + (moved.getFirst() > 5 && moved.getFirst() < 12) + " " + (moved.getLast() > 30) + " " + moved);
+					}
+
+					/** Some of them aren't as high as a whole block. */
+					private void walk(Player player) {
+						Location far = spot.getLocation().add(0.5, 5.3, 0.5);
+						for (String what : List.of("gold_block 1", "oak_slab 0.5", "hopper 1", "hopper 0.6875", "chest 0.875", "chest 0.5", "stone_pressure_plate 0")) {
+							String[] words = what.split(" ");
+							all.get(words[0]).place(spot);
+							Location to = spot.getLocation().add(0.5, Double.parseDouble(words[1]), 0.5);
+							new PlayerMoveEvent(player, far, to).callEvent();
+							new PlayerMoveEvent(player, to, far).callEvent();
+						}
+						spot.setType(Material.AIR);
+						log("walked");
+					}
+
+					/** With what's inside. */
+					private void copy() {
+						((Hopper) world.getBlockAt(162, -63, 160).getState()).getInventory().addItem(ItemStack.of(Material.DIAMOND, 7));
+						area(world, 161, -63, 157, 163, -59, 163).save("e2especial");
+						paste("e2especial", new Location(world, 181, -63, 157));
+						log("copy " + look(20) + " " + Stream.of(((Hopper) world.getBlockAt(182, -63, 160).getState()).getInventory().getContents()).filter(Objects::nonNull).toList());
+					}
+
+					private void makeWorld() {
+						World made = terrain().ground(Material.STONE).scatter(1, place -> place.set(0, 0, 0, all.get("chest"), BlockFace.EAST))
+								.scatter(1, place -> place.set(0, 0, 0, all.get("player_head"), BlockFace.WEST)).world("e2especial");
+						for (int i = 0; i < 16; i++) made.getChunkAt(i / 4, i % 4).setForceLoaded(true);
+						pause(5);
+						pauseUntil(() -> made.getEntitiesByClass(Marker.class).isEmpty());
+						Map<String, Integer> found = new TreeMap<>();
+						for (Block block : area(made, 0, 60, 0, 63, 70, 63).blocks()) {
+							if (block.getState() instanceof Chest chest) found.merge(name(block) + " " + block.getBlockData().getAsString().contains("facing=east") + " " + plain(chest.customName()), 1, Integer::sum);
+							if (block.getState() instanceof Skull head) {
+								found.merge(name(block) + " " + block.getBlockData().getAsString().contains("rotation=12") + " " + plain(head.customName()) + " "
+										+ head.getPlayerProfile().getTextures().getSkin().getPath().endsWith(GLOBE), 1, Integer::sum);
+							}
+						}
+						log("world " + found);
+					}
+
+					private void wrong() {
+						for (Material type : List.of(Material.RED_BED, Material.OAK_DOOR, Material.SUNFLOWER, Material.WHITE_SHULKER_BOX, Material.BEEHIVE, Material.STICK)) {
+							try {
+								customBlock("e2ewrong", ItemStack.of(type));
+								log("wrong nothing " + type);
+							} catch (IllegalArgumentException e) {
+								log("wrong " + e.getMessage().replace("Material.", "").replaceFirst("[,.].*", ""));
+							}
+						}
+					}
+				}
+				""";
+		load("Special", code);
+		server.run("robot Steve join");
+		server.run("gamemode survival Steve");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.send("script run later(15, () -> log(\"loaded\"))");
+		server.waitFor("[run] loaded");
+		server.run("minecraft:kill @e[type=!player]");
+		assertEquals(List.of("hopper[enabled=true,facing=down] Fast hopper", "hopper[enabled=true,facing=east] Fast hopper",
+				"chest[facing=north,type=single,waterlogged=false] Special CHEST", "chest[facing=east,type=single,waterlogged=false] Special CHEST",
+				"oak_leaves[distance=7,persistent=true,waterlogged=false] -", "player_head[powered=false,rotation=0] Globe true", "player_head[powered=false,rotation=4] Globe true"),
+				special("place", 7));
+		assertEquals(List.of("RED_BED can't be something special", "OAK_DOOR can't be something special", "SUNFLOWER can't be something special",
+				"WHITE_SHULKER_BOX can't be something special", "BEEHIVE can't be something special", "STICK isn't a block"),
+				special("wrong", 6));
+
+		// The server places these itself. The torch is on a wall, and the anvil hangs in the air.
+		server.run("setblock 163 -61 160 stone");
+		server.run("setblock 163 -60 159 stone");
+		for (String each : List.of("hopper 162 -64 160 up", "torch 163 -61 160 west", "anvil 163 -60 159 west", "player_head 162 -64 161 up", "oak_slab 162 -64 158 up",
+				"spawner 162 -64 159 up")) {
+			String[] words = each.split(" ", 2);
+			special("take " + words[0], 1);
+			server.run("robot Steve block right " + words[1]);
+		}
+		assertEquals("placed SPAWNER Zombies", lastOf("Special", 1).getFirst());
+		special("take oak_slab", 1);
+		// Another one would make two slabs of it.
+		server.run("robot Steve block right 162 -63 158 up");
+		String placed = "[ANVIL Special ANVIL, HOPPER Fast hopper, OAK_SLAB Special OAK_SLAB, PLAYER_HEAD Globe, SPAWNER Zombies, WALL_TORCH Special TORCH] ZOMBIE ";
+		assertEquals(List.of(placed + 5), special("look", 1));
+		server.run("item replace entity Steve weapon.mainhand with minecraft:oak_slab 5");
+		server.run("robot Steve block right 162 -63 158 up");
+		assertEquals(List.of(placed + 5), special("look", 1));
+		server.run("item replace entity Steve weapon.mainhand with minecraft:hopper 5");
+		server.run("robot Steve block right 162 -64 162 up");
+		placed = placed.replace("ANVIL, HOPPER", "ANVIL, HOPPER, HOPPER");
+		assertEquals(List.of(placed + 4), special("look", 1));
+		server.run("item replace entity Steve weapon.mainhand with air");
+		server.run("robot Steve block right 162 -63 160 west");
+		assertTrue(steveSees().startsWith("Fast hopper"), steveSees());
+		server.run("robot Steve press escape");
+		server.run("gamemode creative Steve");
+		server.run("robot Steve block middle 162 -63 160 west");
+		assertEquals(List.of("Fast hopper"), special("hand", 1));
+		server.run("gamemode survival Steve");
+		assertEquals(List.of(placed.substring(0, placed.indexOf(']') + 1) + " [ItemStack{DIAMOND x 7}]"), special("copy", 1));
+
+		// They remember it when the server restarts. Without their script, nobody breaks them, and nobody makes normal ones of the items.
+		Path file = scripts.resolve("Special.java");
+		special("take chest", 1);
+		Files.delete(file);
+		server.run("script reload Special");
+		server.run("robot Steve block right 162 -64 163 up");
+		server.run("robot Steve leave");
+		assertEquals(0, server.stop());
+		server.start();
+		server.run("robot Steve join");
+		server.run("gamemode survival Steve");
+		server.run("tp Steve 160.5 -63 160.5 -90 0");
+		server.run("item replace entity Steve weapon.mainhand with minecraft:netherite_pickaxe");
+		server.run("effect give Steve minecraft:haste 100 40");
+		// The second one is a normal hopper.
+		for (String place : List.of("162 -63 160 west", "162 -63 162 west")) {
+			server.send("script run later(15, () -> log(\"ready\"))");
+			server.waitFor("[run] ready");
+			server.run("robot Steve block left " + place);
+		}
+		server.send("script run later(15, () -> log(\"tried\"))");
+		server.waitFor("[run] tried");
+		load("Special", code);
+		assertEquals(List.of(placed.replace("ANVIL, HOPPER, HOPPER", "ANVIL, HOPPER") + 1), special("look", 1));
+		special("clear", 0);
+
+		List<String> drops = special("drops", 11);
+		String inside = "{Chest=1, Dirt=128, Fast hopper=3, Special CHEST=";
+		assertEquals(List.of("chest hand " + inside + "2} AIR", "in the event [Chest, Dirt, Fast hopper, Special CHEST]", "CHEST hand " + inside.replace("Chest=1", "Chest=2") + "1} AIR",
+				"hopper wooden_pickaxe " + inside.replace("hopper=3", "hopper=4") + "1} AIR", "hopper hand " + inside + "1} AIR", "campfire hand {Raw Beef=1, Special CAMPFIRE=1} AIR"),
+				drops.subList(0, 6));
+		// The same things as out of a normal one.
+		assertTrue(drops.get(6).startsWith("1 true {"), drops.get(6));
+		assertEquals(drops.get(6), drops.get(7));
+		assertEquals(List.of("creative " + inside + "1}", "explosion " + inside + "2}", "command " + inside + "2}"), drops.subList(8, 11));
+
+		assertEquals(List.of("{Globe=1} WATER", "{Special TORCH=1} AIR"), special("away", 2));
+		assertEquals(List.of("GRASS_BLOCK, DIRT Special DIRT, true, [COPPER_BLOCK Special COPPER_BLOCK]", "SAND Special SAND, AIR"), special("nature", 2));
+		assertEquals(List.of("PISTON_HEAD, GOLD_BLOCK", "GOLD_BLOCK Special GOLD_BLOCK, AIR"), special("push", 2));
+		String speed = special("speed", 1).getFirst();
+		assertTrue(speed.startsWith("true true "), speed);
+		assertEquals(List.of("on gold_block", "on oak_slab", "on hopper", "on hopper", "on chest", "on stone_pressure_plate", "walked"), special("walk", 7));
+		String world = special("world", 1).getFirst();
+		assertTrue(world.matches("\\{CHEST Special CHEST true Special CHEST=\\d+, PLAYER_HEAD Globe true Globe true=\\d+}"), world);
+		server.run("script run deleteWorld(\"e2especial\")");
+
+		// The one from the docs only takes things without a name.
+		Path settings = Files.createDirectories(scripts.resolveSibling("settings")).resolve("SellChest.yml");
+		Files.writeString(settings, "seconds: 1.0\n");
+		load("SellChest", Examples.all().get("SellChest"));
+		server.run("script run money(player(\"Steve\")).set(0)");
+		server.run("clear Steve");
+		server.run("script block sell_chest 1 Steve");
+		server.run("robot Steve block right 162 -64 160 up");
+		server.run("item replace block 162 -63 160 container.0 with minecraft:iron_ingot[custom_name=Ruby] 5");
+		server.run("item replace block 162 -63 160 container.1 with minecraft:dirt 3");
+		server.run("item replace block 162 -63 160 container.2 with minecraft:iron_ingot 12");
+		waitUntil(() -> valueOf("money(player(\"Steve\"))").equals("$120"));
+		String left = String.join(" ", server.run("data get block 162 -63 160 Items"));
+		assertTrue(left.contains("Slot: 0b") && left.contains("Slot: 1b") && !left.contains("Slot: 2b"), left);
+
+		// They need no room among the mushroom blocks, and players no resource pack.
+		assertTrue(Files.notExists(scripts.resolveSibling("blocks.yml")));
+		special("clear", 0);
+		server.run("robot Steve leave");
+		for (String name : List.of("SellChest", "Special", "Robot")) {
+			Files.delete(scripts.resolve(name + ".java"));
+			server.run("script reload " + name);
+		}
+		Files.delete(settings);
+	}
+
+	/** Lets the script do something, and gives back what it writes then without the first word. */
+	private static List<String> special(String what, int lines) throws InterruptedException {
+		int before = loggedBy("Special", server.allLines()).size();
+		server.run("robot Steve use e2especial " + what);
+		waitUntil(() -> loggedBy("Special", server.allLines()).size() >= before + lines);
+		return loggedBy("Special", server.allLines()).stream().skip(before).limit(lines).map(line -> line.substring(line.indexOf(' ') + 1)).toList();
 	}
 
 	/** Machines and lamps, and blocks that get another look while they're in the world. */
@@ -6015,11 +6657,13 @@ class ServerE2ETest {
 		for (String file : List.of("logo.png", "sale.png", "text")) picture(file, 0xff0000, 0x007c00);
 		Map<String, String> examples = Examples.all();
 		Path pack = scripts.resolveSibling("pack");
-		for (MatchResult file : Pattern.compile("\"(\\w+)\\.(png|ogg|json)\"").matcher(String.join("\n", examples.values())).results().toList()) {
+		for (MatchResult file : Pattern.compile("\"(\\w+)\\.(png|ogg|json|bbmodel)\"").matcher(String.join("\n", examples.values())).results().toList()) {
 			Path place = pack.resolve(file.group(1) + "." + file.group(2));
 			switch (file.group(2)) {
 				case "png" -> image(place, file.group(1).equals("suit_worn") ? 64 : 16, file.group(1).equals("suit_worn") ? 32 : 16);
 				case "ogg" -> Files.writeString(place, "OggS ...");
+				// The docs have a robot to download.
+				case "bbmodel" -> Files.write(place, file.group(1).equals("robot") ? Files.readAllBytes(Path.of("docs/public/robot.bbmodel")) : FakeProject.box().bytes());
 				default -> Files.writeString(place, "{\"elements\": []}");
 			}
 		}

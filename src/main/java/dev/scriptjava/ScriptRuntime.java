@@ -24,7 +24,9 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.DoubleSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
 import net.kyori.adventure.bossbar.BossBar;
@@ -32,6 +34,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -92,6 +95,7 @@ final class ScriptRuntime implements Form.Owner {
 	private boolean hasCutscenes;
 	private boolean hasSteps;
 	private boolean hasWebsites;
+	private boolean hasDiscordBots;
 	private boolean hasChatFormat;
 	/** Who has a form of this script on the screen. When someone closes one with Escape, nobody tells the server. */
 	private final Set<Player> formViewers = new HashSet<>();
@@ -110,6 +114,7 @@ final class ScriptRuntime implements Form.Owner {
 	private ScriptEntities entities;
 	private Pictures pictures;
 	private ScriptMobs mobs;
+	private ScriptModels models;
 	/** Null until its load() is done. */
 	private volatile Script script;
 	private long loadedAt;
@@ -496,7 +501,14 @@ final class ScriptRuntime implements Form.Owner {
 
 	/** @param title null to make one from the name */
 	ScriptBlock customBlock(String name, String picture, String title, String... lore) {
-		ScriptBlock custom = new ScriptBlock(this, name, picture, title, lore);
+		return addBlock(new ScriptBlock(this, name, picture, title, lore));
+	}
+
+	ScriptBlock customBlock(String name, ItemStack item) {
+		return addBlock(new ScriptBlock(this, name, item));
+	}
+
+	private ScriptBlock addBlock(ScriptBlock custom) {
 		OwnBlocks blocks = platform.blocks();
 		ScriptBlock other = blocks.all.named(custom.name);
 		if (other != null) other.script.keepFrom(this, "a block", custom.name);
@@ -855,6 +867,22 @@ final class ScriptRuntime implements Form.Owner {
 		return entity;
 	}
 
+	/**
+	 * Puts a 3D model where something is.
+	 *
+	 * @param owner null while it isn't in the world
+	 */
+	ShownModel show(String file, Supplier<? extends Entity> owner, DoubleSupplier size) {
+		ShownModel shown = new ShownModel(this, file, owner, size);
+		if (closed) return shown;
+		if (models == null) {
+			models = new ScriptModels(this);
+			cleanups.add(models::removeAll);
+		}
+		models.add(shown);
+		return shown;
+	}
+
 	Pictures pictures() {
 		if (pictures == null) {
 			pictures = new Pictures(this);
@@ -1001,11 +1029,24 @@ final class ScriptRuntime implements Form.Owner {
 
 	/** @param player null when it's from the server */
 	void discord(String webhook, Player player, String message) {
+		Discord.send(webhook, player, message, discordErrors());
+	}
+
+	/** What to do when Discord doesn't take something. That's only known later, so it remembers which line of the script it was. */
+	Consumer<WebException> discordErrors() {
 		StackTraceElement[] place = new Throwable().getStackTrace();
-		Discord.send(webhook, player, message, error -> {
+		return error -> {
 			error.setStackTrace(place);
 			report("discord", error);
-		});
+		};
+	}
+
+	DiscordBot discordBot(String token) {
+		if (!hasDiscordBots && !closed) {
+			hasDiscordBots = true;
+			cleanups.add(() -> platform.discordBots().removeAll(this));
+		}
+		return platform.discordBots().add(this, token);
 	}
 
 	private Task track(String where, Function<RunningTask, Task> starter) {
@@ -1047,6 +1088,7 @@ final class ScriptRuntime implements Form.Owner {
 		parts.put("Mobs", ScriptMob.ALL.names(this));
 		parts.put("Placeholders", Placeholders.of(this));
 		parts.put("Web pages", platform.websites().of(this));
+		parts.put("Discord bots", platform.discordBots().of(this));
 		parts.put("Running", running());
 		List<String> others = new ArrayList<>();
 		if (recipes > 0) others.add(Plural.of(recipes, "recipe"));

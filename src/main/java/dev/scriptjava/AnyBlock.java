@@ -22,8 +22,8 @@ record AnyBlock(Material type, BlockData data) {
 	/** @param block a material, a {@link ScriptBlock} or block data */
 	static AnyBlock of(Object block, OwnBlocks blocks) {
 		return switch (block) {
-			case ScriptBlock own when own.look().isModel() ->
-					throw new IllegalArgumentException("The block '" + own.name + "' has a 3D model, so the ground can't be made of it. It can stand on it, with scatter.");
+			case ScriptBlock own when own.isRemembered() ->
+					throw new IllegalArgumentException("The block '" + own.name + "' " + own.more() + ", so the ground can't be made of it. It can stand on it, with scatter.");
 			case ScriptBlock own -> new AnyBlock(own.data());
 			case BlockData data -> new AnyBlock(data);
 			case Material type when blocks.isBlock(type) -> new AnyBlock(type);

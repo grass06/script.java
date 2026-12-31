@@ -901,6 +901,65 @@ public class Report extends Script {
 }
 ```
 
+## DiscordBridge.java
+
+<!-- search: discord bot bridge chat both ways link channel message status join quit discordsrv -->
+
+Connects the chat with a channel on Discord, in both directions. `/players` on Discord shows who's playing. It needs [a bot](server.md#discord-bot): put its token and the id of the channel in the [settings](script.md#settings), where you can also change the texts.
+
+```java
+public class DiscordBridge extends Script {
+	private final String token = setting("bot token", "", "The secret token of your bot");
+	private final String channel = setting("channel", "", "The id of the channel on Discord");
+	private final String chat = setting("chat", "<#5865F2>{name} <gray>on Discord: <white>{message}");
+	private final String join = setting("join", "**{player}** is playing now.",
+			"The next ones are for Discord. With \"\" there's no message.");
+	private final String quit = setting("quit", "**{player}** left.");
+	private final String stop = setting("stop", "**The server is offline.**");
+	private final String status = setting("status", "{number} players", "This is below the name of the bot");
+	private DiscordBot bot;
+
+	@Override
+	public void load() {
+		if (token.isEmpty() || channel.isEmpty()) return;
+		bot = discordBot(token);
+
+		bot.onMessage(channel, this::show);
+		on(AsyncChatEvent.class, EventPriority.MONITOR, event -> {
+			if (!event.isCancelled()) bot.send(channel, event.getPlayer(), plain(event.message()));
+		});
+		on(PlayerJoinEvent.class, event -> {
+			bot.send(channel, join.replace("{player}", event.getPlayer().getName()));
+		});
+		on(PlayerQuitEvent.class, event -> {
+			bot.send(channel, quit.replace("{player}", event.getPlayer().getName()));
+		});
+		on(PlayerDeathEvent.class, event -> bot.send(channel, plain(event.deathMessage())));
+
+		bot.command("players", "Who is playing now?", use -> {
+			List<String> names = players().stream().map(Player::getName).toList();
+			use.reply(names.isEmpty() ? "Nobody is playing now." : String.join(", ", names));
+		});
+		every(minutes(1), () -> bot.status(status.replace("{number}", "" + players().size())));
+	}
+
+	private void show(DiscordMessage message) {
+		String text = message.text().replace("\n", " ");
+		if (text.length() > 256) text = text.substring(0, 256) + "...";
+		text = escape(text);
+		for (String file : message.files()) {
+			text += " <aqua><click:open_url:'" + escape(file) + "'>[file]</click></aqua>";
+		}
+		broadcast(chat.replace("{name}", escape(message.name())).replace("{message}", text));
+	}
+
+	@Override
+	public void unload() {
+		if (bot != null && Bukkit.isStopping()) bot.send(channel, stop);
+	}
+}
+```
+
 ## Vanish.java
 
 <!-- search: vanish hide invisible staff show hideplayer -->
@@ -1857,6 +1916,54 @@ public class Generators extends Script {
 }
 ```
 
+## SellChest.java
+
+<!-- search: sell chest autosell automatic farm hopper money price shop owner special container worth -->
+
+[A special chest](blocks.md#special-chests-and-heads) that sells what's in it, and the one who placed it gets the [money](players.md#money). With hoppers, a farm can fill it all by itself.
+
+```java
+public class SellChest extends Script {
+	private final Map<Material, Integer> prices = Map.of(
+			Material.WHEAT, 2,
+			Material.SUGAR_CANE, 1,
+			Material.IRON_INGOT, 10,
+			Material.GOLD_INGOT, 15,
+			Material.DIAMOND, 100);
+
+	private final double pause = setting("seconds", 10.0, "How long it takes until a chest sells again");
+
+	@Override
+	public void load() {
+		ScriptBlock chest = customBlock("sell_chest", item(Material.CHEST, "<gold>Sell chest", "<gray>It sells what's in it"))
+				.onPlace((player, block) -> vars.of(block).set("owner", player))
+				.every(seconds(pause), block -> sell(block));
+
+		recipe(chest.item(), "GGG", "GCG", "GGG")
+				.with('G', Material.GOLD_INGOT)
+				.with('C', Material.CHEST);
+	}
+
+	private void sell(Block block) {
+		OfflinePlayer owner = vars.of(block).get("owner", OfflinePlayer.class);
+		if (owner == null) return;
+
+		int earned = 0;
+		for (ItemStack item : ((Chest) block.getState()).getInventory()) {
+			// Things with a name aren't just iron or gold, so they stay
+			if (item == null || item.hasItemMeta() || !prices.containsKey(item.getType())) continue;
+			earned += prices.get(item.getType()) * item.getAmount();
+			item.setAmount(0);
+		}
+		if (earned == 0) return;
+
+		money(owner).add(earned);
+		particles(Particle.HAPPY_VILLAGER, block.getLocation().add(0.5, 1.1, 0.5));
+		if (owner.isOnline()) actionBar(owner.getPlayer(), "<gold>+" + money(earned) + " <gray>from your chest");
+	}
+}
+```
+
 ## Boss.java
 
 <!-- search: boss giant zombie fight daily event damage top prizes loot jump attack slam minions world boss -->
@@ -1933,6 +2040,61 @@ public class Boss extends Script {
 			if (place < prizes.size()) player.give(item(prizes.get(place)));
 			place++;
 		}
+	}
+}
+```
+
+## RobotPet.java
+
+<!-- search: pet companion friend robot wolf dog follow guard model blockbench bbmodel animation dance -->
+
+`/pet` calls a robot that follows you and fights for you. With a right click it dances, and with `/pet` again it goes home.
+
+It needs [this 3D model](https://grass06.github.io/script.java/robot.bbmodel) in the folder `pack`. `/script get https://grass06.github.io/script.java/robot.bbmodel` puts it there. You can open it in [Blockbench](https://www.blockbench.net) and make something else out of it.
+
+```java
+public class RobotPet extends Script {
+	private ScriptMob<Wolf> robots;
+
+	@Override
+	public void load() {
+		// Inside it's a wolf, because tame wolves follow their owner and fight for them
+		robots = customMob("robotpet", Wolf.class, "<#4DCDA4>Robot")
+				.model("robot.bbmodel")
+				.size(0.5) // So it fits through doors
+				.health(40)
+				.damage(5)
+				.onRightClick((player, robot) -> dance(robot));
+
+		playerCommand("pet", (player, args) -> {
+			if (sendHome(player)) {
+				send(player, "<gray>Your robot went home.");
+				return;
+			}
+			Location place = player.getLocation().add(player.getFacing().getDirection().multiply(2));
+			Wolf robot = robots.spawn(place.getBlock().isPassable() ? place : player.getLocation());
+			robot.setOwner(player);
+			robot.setSilent(true); // It would bark
+			robot.setPersistent(false); // It isn't saved in the world
+		});
+		on(PlayerQuitEvent.class, event -> sendHome(event.getPlayer()));
+	}
+
+	private void dance(Wolf robot) {
+		animate(robot, "dance");
+		melody(robot.getLocation(), "c e g c5 g e c - c e g c5 g e c", ticks(4), Sound.BLOCK_NOTE_BLOCK_BIT);
+		later(seconds(4), () -> animate(robot, "idle"));
+	}
+
+	/** Returns whether there was one. */
+	private boolean sendHome(Player player) {
+		boolean found = false;
+		for (Wolf robot : robots.all()) {
+			if (!player.getUniqueId().equals(robot.getOwnerUniqueId())) continue;
+			robot.remove();
+			found = true;
+		}
+		return found;
 	}
 }
 ```

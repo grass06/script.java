@@ -60,6 +60,8 @@ public final class ScriptMob<T extends LivingEntity> {
 	private final List<Drop> drops = new ArrayList<>();
 	/** Null for none. */
 	BossBar.Color bossBar;
+	/** The file with its 3D model, or null. */
+	String model;
 	final List<Habit<T>> habits = new ArrayList<>();
 	/** By percent, the highest first. */
 	private final Map<Double, ThingCallback<T>> below = new TreeMap<>(Comparator.reverseOrder());
@@ -125,6 +127,7 @@ public final class ScriptMob<T extends LivingEntity> {
 
 	/** Makes a normal one into one of these. */
 	void change(T mob) {
+		Blueprint inside = model == null ? null : PackFolder.current.blueprint(model);
 		ALL.mark(mob.getPersistentDataContainer(), name);
 		if (mob instanceof Ageable ageable) ageable.setAdult();
 		if (!title.isEmpty()) {
@@ -133,6 +136,7 @@ public final class ScriptMob<T extends LivingEntity> {
 		}
 		script.platform().strengthen(mob, health, speed, size);
 		if (look != null) look.accept(mob);
+		if (inside != null) script.platform().hide(mob, inside.height() / Blueprint.BLOCK);
 		if (onlyOne) Script.vars.set(variable(), mob.getUniqueId().toString());
 	}
 
@@ -164,6 +168,19 @@ public final class ScriptMob<T extends LivingEntity> {
 	/** Makes it bigger or smaller. 1 is normal, and 2 is twice as big. */
 	public ScriptMob<T> size(double size) {
 		this.size = size;
+		return this;
+	}
+
+	/**
+	 * Gives it a 3D model from Blockbench: {@code .model("golem.bbmodel")}. The file is in the folder plugins/script.java/pack. If it
+	 * has animations with the names "idle", "walk", "attack", "hurt", "spawn" or "death", they play by themselves, and a group with
+	 * the name "head" looks where the mob looks. All others play with {@code animate(golem, "stomp")}.
+	 */
+	public ScriptMob<T> model(String file) {
+		// It says what's wrong with the file.
+		PackFolder.current.blueprint(file);
+		model = file;
+		if (script.isRunning()) script.mobs().showModels(this);
 		return this;
 	}
 

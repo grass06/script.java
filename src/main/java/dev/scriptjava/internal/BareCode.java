@@ -20,7 +20,7 @@ final class BareCode {
 		for (int i = 0; i < text.length(); i++) {
 			int end = endOfTextOrComment(text, i);
 			if (end == i) continue;
-			// The quotes stay, because there's something between them.
+			// The quotes stay because there's something between them.
 			boolean isComment = text.charAt(i) == '/';
 			for (int j = isComment ? i : i + 1; j < (isComment ? end : end - 1); j++) {
 				if (text.charAt(j) != '\n' && text.charAt(j) != '\r') bare.setCharAt(j, ' ');
@@ -64,7 +64,7 @@ final class BareCode {
 		return code;
 	}
 
-	/** Null characters are outside of the file. */
+	/** Null characters are outside the file. */
 	char charAt(int at) {
 		return at >= 0 && at < code.length() ? code.charAt(at) : 0;
 	}

@@ -80,7 +80,7 @@ final class Seat {
 	}
 
 	private static double height(ScriptRuntime script, Block block) {
-		if (script.platform().blocks().models.at(block) != null) return CHAIR;
+		if (script.platform().blocks().models.frontAt(block) != null) return CHAIR;
 		if (block.getBlockData() instanceof Stairs stairs && stairs.getHalf() == Bisected.Half.BOTTOM) return CHAIR;
 		BoundingBox box = block.getBoundingBox();
 		return box.getHeight() == 0 ? 0 : box.getMaxY() - block.getY();

@@ -153,6 +153,8 @@ class PlaceholdersTest extends RunningScriptTest {
 			}
 		}
 		assertEquals("plain", Script.escape("plain"));
+		// Nobody can type this one, but it can come from a website.
+		assertEquals("cRed", Script.escape("\u00a7cRed"));
 	}
 
 	@Test

@@ -13,6 +13,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.WebSocket;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -130,6 +131,21 @@ final class Web {
 		} finally {
 			// Only does something when it isn't done yet.
 			answer.cancel(true);
+		}
+	}
+
+	/** Opens a websocket, where both sides can say something at any time. The listener hears what the other one says. */
+	static WebSocket connect(URI address, WebSocket.Listener listener) throws InterruptedException {
+		CompletableFuture<WebSocket> socket = Tools.CLIENT.newWebSocketBuilder().connectTimeout(CONNECT_TIME).buildAsync(address, listener);
+		try {
+			return socket.get(SECONDS, TimeUnit.SECONDS);
+		} catch (TimeoutException e) {
+			throw new WebException(address.getHost() + " takes too long to answer.", 0);
+		} catch (ExecutionException e) {
+			throw new WebException(noAnswer(address.getHost(), e.getCause()), 0);
+		} finally {
+			// Only does something when it isn't done yet.
+			socket.cancel(true);
 		}
 	}
 

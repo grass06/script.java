@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Chunk;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -141,6 +142,9 @@ interface Platform {
 	/** The web pages of all scripts. */
 	Websites websites();
 
+	/** The bots on Discord of all scripts. */
+	DiscordBots discordBots();
+
 	/** The advancements of all scripts. */
 	Advancements advancements();
 
@@ -179,6 +183,27 @@ interface Platform {
 
 	/** From 0 to 1. */
 	double healthLeft(LivingEntity mob);
+
+	/** 1 is normal. What {@link #hide} does to it doesn't count. */
+	double size(LivingEntity mob);
+
+	/**
+	 * Makes a mob invisible, with everything that it holds and wears, because there's a 3D model instead. When that's much bigger or
+	 * smaller, the mob gets as high as that, so that players and arrows hit it where they see it.
+	 *
+	 * @param height in blocks, for one with the normal size
+	 */
+	void hide(LivingEntity mob, double height);
+
+	/** Makes one visible again. All others stay like they are. */
+	void unhide(LivingEntity mob);
+
+	/**
+	 * Any item that looks like this. It's for the parts of 3D models.
+	 *
+	 * @param color what gets mixed with its own colors, or null
+	 */
+	ItemStack itemLike(NamespacedKey look, Color color);
 
 	/**
 	 * A map that has nothing on it yet.

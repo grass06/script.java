@@ -6,6 +6,7 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.util.Transformation;
 import org.joml.Vector3f;
 
@@ -67,6 +68,14 @@ abstract class ScriptEntity<S extends ScriptEntity<S>> {
 	S update() {
 		if (entity() != null) dress(entity);
 		return self();
+	}
+
+	void clicked(Player player) {
+		// Most of them don't do anything then.
+	}
+
+	double size() {
+		return size;
 	}
 
 	/** Makes it bigger or smaller. 1 is normal, and 2 is twice as big. */

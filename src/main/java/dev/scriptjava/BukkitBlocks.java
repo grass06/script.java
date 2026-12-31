@@ -1,11 +1,18 @@
 package dev.scriptjava;
 
+import io.papermc.paper.block.TileStateInventoryHolder;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
@@ -13,11 +20,14 @@ import org.bukkit.GameMode;
 import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Nameable;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.RegionAccessor;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.SoundGroup;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -25,15 +35,19 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Campfire;
 import org.bukkit.block.PistonMoveReaction;
+import org.bukkit.block.Skull;
 import org.bukkit.block.TileState;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Levelled;
+import org.bukkit.block.data.Rotatable;
 import org.bukkit.block.data.type.Bell;
 import org.bukkit.block.data.type.CaveVinesPlant;
 import org.bukkit.block.data.type.Jukebox;
+import org.bukkit.block.data.type.Leaves;
 import org.bukkit.block.data.type.RespawnAnchor;
 import org.bukkit.block.data.type.Snow;
 import org.bukkit.enchantments.Enchantment;
@@ -41,14 +55,18 @@ import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Vehicle;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.generator.LimitedRegion;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.loot.Lootable;
 import org.bukkit.util.BoundingBox;
 
 /** What own blocks need from a real server. */
@@ -78,6 +96,17 @@ final class BukkitBlocks implements OwnBlocks.Game {
 		return known.computeIfAbsent(kind, Bukkit::createBlockData).clone();
 	}
 
+	@Override
+	public BlockData data(Material block, BlockFace front) {
+		BlockData data = block.createBlockData();
+		// The other ones fall off when there's no tree.
+		if (data instanceof Leaves leaves) leaves.setPersistent(true);
+		// A sign looks to where it's turned to, and a head to the other side.
+		if (data instanceof Rotatable turned) turned.setRotation(block.name().endsWith("HEAD") || block.name().endsWith("SKULL") ? front.getOppositeFace() : front);
+		if (front != BlockFace.NORTH && data instanceof Directional turned && turned.getFaces().contains(front)) turned.setFacing(front);
+		return data;
+	}
+
 	/** It's in config/paper-global.yml, and this changes it until the server stops. */
 	@Override
 	public void keepKinds() throws ReflectiveOperationException {
@@ -88,7 +117,37 @@ final class BukkitBlocks implements OwnBlocks.Game {
 
 	@Override
 	public boolean isBlock(Material material) {
-		return material.isBlock();
+		return material.isBlock() && !material.isAir();
+	}
+
+	@Override
+	public boolean isSimple(Material block) {
+		return !Tag.BEDS.isTagged(block) && !Tag.SHULKER_BOXES.isTagged(block) && !Tag.BEEHIVES.isTagged(block) && !Spot.isTwoHigh(block.createBlockData());
+	}
+
+	@Override
+	public void dress(RegionAccessor where, int x, int y, int z, ItemStack item) {
+		BlockState block = where.getBlockState(x, y, z);
+		Component name = item.getData(DataComponentTypes.CUSTOM_NAME);
+		ResolvableProfile skin = item.getData(DataComponentTypes.PROFILE);
+		switch (block) {
+			case Nameable named -> named.customName(name);
+			case Skull head -> {
+				head.customName(name);
+				if (skin != null) head.setProfile(skin);
+			}
+			default -> {
+				return;
+			}
+		}
+		if (where instanceof LimitedRegion region) region.setBlockState(x, y, z, block);
+		else block.update(false, false);
+	}
+
+	/** Some have more than one height, like a hopper. */
+	@Override
+	public boolean isTop(Block block, double height) {
+		return block.getCollisionShape().getBoundingBoxes().stream().anyMatch(box -> Math.abs(block.getY() + box.getMaxY() - height) < 0.0001);
 	}
 
 	@Override
@@ -207,7 +266,57 @@ final class BukkitBlocks implements OwnBlocks.Game {
 
 	@Override
 	public void drop(Block at, ItemStack item) {
-		if (at.getWorld().getGameRuleValue(GameRules.BLOCK_DROPS)) at.getWorld().dropItemNaturally(at.getLocation(), item);
+		if (hasDrops(at)) at.getWorld().dropItemNaturally(at.getLocation().toCenterLocation(), item);
+	}
+
+	private static boolean hasDrops(Block at) {
+		return at.getWorld().getGameRuleValue(GameRules.BLOCK_DROPS);
+	}
+
+	/** The server does it when someone looks into it. */
+	@Override
+	public void fill(Block block) {
+		if (block.getState(false) instanceof TileStateInventoryHolder box && box instanceof Lootable chest && chest.hasLootTable()) box.getSnapshotInventory().getItem(0);
+	}
+
+	@Override
+	public void changeDrops(BlockDropItemEvent event, List<ItemStack> drops) {
+		Block block = event.getBlock();
+		List<ItemStack> inside = inside(event.getBlockState());
+		event.getItems().removeIf(item -> item.getLocation().getBlock().equals(block) && !take(inside, item.getItemStack()));
+		if (!hasDrops(block)) return;
+		for (ItemStack drop : drops) {
+			// The same places as with dropItemNaturally.
+			Location place = block.getLocation().toCenterLocation().add(Script.random(-0.25, 0.25), Script.random(-0.25, 0.25) - 0.125, Script.random(-0.25, 0.25));
+			Item item = block.getWorld().createEntity(place, Item.class);
+			item.setItemStack(drop);
+			event.getItems().add(item);
+		}
+	}
+
+	/** What someone put into a block. */
+	private static List<ItemStack> inside(BlockState block) {
+		Stream<ItemStack> things = switch (block) {
+			case TileStateInventoryHolder box -> Stream.of(box.getSnapshotInventory().getContents());
+			case Campfire fire -> IntStream.range(0, fire.getSize()).mapToObj(fire::getItem);
+			default -> Stream.empty();
+		};
+		return things.filter(item -> item != null && !item.isEmpty()).map(ItemStack::clone).toList();
+	}
+
+	/**
+	 * Takes something out of what was inside.
+	 *
+	 * @param part many of the same thing fall out in more than one stack
+	 * @return whether it was in there
+	 */
+	private static boolean take(List<ItemStack> inside, ItemStack part) {
+		for (ItemStack stack : inside) {
+			if (stack.getAmount() < part.getAmount() || !stack.isSimilar(part)) continue;
+			stack.subtract(part.getAmount());
+			return true;
+		}
+		return false;
 	}
 
 	@Override

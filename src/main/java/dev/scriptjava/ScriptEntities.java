@@ -14,7 +14,7 @@ import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
-/** Keeps the NPCs, holograms and pictures of one script in the world, and sees who clicks on them. */
+/** Keeps the NPCs, holograms, 3D models and pictures of one script in the world, and sees who clicks on them. */
 final class ScriptEntities {
 	private static final long KEEP_TICKS = 10;
 	private static final long LOOK_TICKS = 2;
@@ -30,13 +30,13 @@ final class ScriptEntities {
 		}));
 		// First of all: plugins that protect the place would forbid it.
 		script.listen(PlayerInteractAtEntityEvent.class, EventPriority.LOWEST, event -> {
-			Npc npc = ignore(event, event.getRightClicked());
+			ScriptEntity<?> clicked = ignore(event, event.getRightClicked());
 			// The other hand clicks too.
-			if (npc != null && event.getHand() == EquipmentSlot.HAND) npc.clicked(event.getPlayer());
+			if (clicked != null && event.getHand() == EquipmentSlot.HAND) clicked.clicked(event.getPlayer());
 		});
 		script.listen(PrePlayerAttackEntityEvent.class, EventPriority.LOWEST, event -> {
-			Npc npc = ignore(event, event.getAttacked());
-			if (npc != null) npc.clicked(event.getPlayer());
+			ScriptEntity<?> clicked = ignore(event, event.getAttacked());
+			if (clicked != null) clicked.clicked(event.getPlayer());
 		});
 		// Someone in creative mode can hurt what's invulnerable, and zombies burn in the sun.
 		script.listen(EntityDamageEvent.class, EventPriority.LOWEST, event -> ignore(event, event.getEntity()));
@@ -44,12 +44,12 @@ final class ScriptEntities {
 		script.listen(HangingBreakEvent.class, EventPriority.LOWEST, event -> ignore(event, event.getEntity()));
 	}
 
-	/** @return the NPC that this happened to, or null when it's something else */
-	private <E extends Event & Cancellable> Npc ignore(E event, Entity entity) {
+	/** @return the one that this happened to, or null when it's something else */
+	private <E extends Event & Cancellable> ScriptEntity<?> ignore(E event, Entity entity) {
 		for (ScriptEntity<?> each : all) {
 			if (!entity.equals(each.entity())) continue;
 			event.setCancelled(true);
-			return each instanceof Npc npc ? npc : null;
+			return each;
 		}
 		return null;
 	}
@@ -88,7 +88,8 @@ final class ScriptEntities {
 	/** Like "1 NPC" and "2 holograms". */
 	List<String> counts() {
 		int pictures = (int) frames().stream().filter(frame -> frame.number == 0).count();
-		return Stream.of(count(Npc.class, "NPC"), count(Hologram.class, "hologram"), pictures == 0 ? "" : Plural.of(pictures, "picture"))
+		return Stream.of(count(Npc.class, "NPC"), count(Hologram.class, "hologram"), count(Model.class, "3D model"),
+				pictures == 0 ? "" : Plural.of(pictures, "picture"))
 				.filter(text -> !text.isEmpty()).toList();
 	}
 

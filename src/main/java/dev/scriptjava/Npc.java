@@ -18,14 +18,18 @@ public final class Npc extends ScriptEntity<Npc> {
 	private static final double SEES = 10;
 
 	private final boolean isPlayer;
+	private final boolean isLiving;
 	private String name;
 	private String skin;
 	private PlayerCallback click;
 	private boolean looksAtPlayers;
+	/** Null when they look like they are. */
+	private ShownModel model;
 
 	Npc(ScriptRuntime script, Location place, String name, Class<? extends Entity> type, Consumer<Entity> look) {
 		super(script, place, type, look);
 		isPlayer = type == Mannequin.class;
+		isLiving = LivingEntity.class.isAssignableFrom(type);
 		this.name = name;
 	}
 
@@ -37,6 +41,8 @@ public final class Npc extends ScriptEntity<Npc> {
 		if (entity instanceof LivingEntity living) {
 			living.setAI(false);
 			living.setRemoveWhenFarAway(false);
+			// Otherwise only the head looks there.
+			living.setBodyYaw(place().getYaw());
 		}
 		if (entity instanceof Mannequin mannequin) {
 			mannequin.setImmovable(true);
@@ -52,6 +58,7 @@ public final class Npc extends ScriptEntity<Npc> {
 			entity.setCustomNameVisible(true);
 		}
 		if (skin != null) script.platform().setSkin((Mannequin) entity, skin);
+		if (model != null) model.cover((LivingEntity) entity);
 	}
 
 	@Override
@@ -73,12 +80,39 @@ public final class Npc extends ScriptEntity<Npc> {
 		return update();
 	}
 
+	/**
+	 * Gives them a 3D model from Blockbench: {@code .model("guard.bbmodel")}. The file is in the folder plugins/script.java/pack.
+	 * Its animation "idle" plays all the time, and a group with the name "head" looks where they look.
+	 */
+	public Npc model(String file) {
+		if (!isLiving) {
+			throw new IllegalStateException("Only an NPC that's a player or a mob can have a 3D model. Without an NPC it's model(place, \"" + file + "\").");
+		}
+		ShownModel next = script.show(file, this::entity, this::size);
+		if (model != null) model.remove();
+		model = next;
+		return update();
+	}
+
+	/**
+	 * Plays one of the animations of their 3D model: {@code guard.animate("wave")}. What happens after that is in Blockbench: play
+	 * once, hold on the last frame, or loop. With "idle" they go back to what they usually do.
+	 */
+	public Npc animate(String animation) {
+		if (model == null) {
+			throw new IllegalStateException("This NPC has no 3D model yet, so there are no animations. It gets one with .model(\"guard.bbmodel\").");
+		}
+		model.animate(animation);
+		return this;
+	}
+
 	/** Runs when a player right clicks or left clicks on them. */
 	public Npc onClick(PlayerCallback code) {
 		click = code;
 		return this;
 	}
 
+	@Override
 	void clicked(Player player) {
 		if (click != null) script.run("npc", () -> click.run(player));
 	}
@@ -101,6 +135,14 @@ public final class Npc extends ScriptEntity<Npc> {
 		float yaw = Location.normalizeYaw(direction.getYaw());
 		if (yaw != Location.normalizeYaw(entity.getYaw()) || direction.getPitch() != entity.getPitch()) {
 			entity.setRotation(yaw, direction.getPitch());
+			// Someone without a head has to turn around.
+			if (model != null && !model.blueprint().hasHead()) ((LivingEntity) entity).setBodyYaw(yaw);
 		}
+	}
+
+	@Override
+	public void remove() {
+		super.remove();
+		if (model != null) model.remove();
 	}
 }

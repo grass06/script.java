@@ -20,7 +20,7 @@ import org.bukkit.util.Vector;
 public final class Args {
 	private final String command;
 	private final List<Part> arguments;
-	/** The last arguments don't have one when they were left out. */
+	/** The last arguments don't have one when they were left out. On Discord also others can be, and those are null. */
 	private final List<Value> values;
 
 	/** @param command like "/pay" */
@@ -32,7 +32,8 @@ public final class Args {
 
 	/** Whether this one was typed. Only what's in [ ] can be left out. */
 	public boolean has(String name) {
-		return indexOf(name) < values.size();
+		int index = indexOf(name);
+		return index < values.size() && values.get(index) != null;
 	}
 
 	/** The player of {@code <player>}. */
@@ -182,7 +183,7 @@ public final class Args {
 
 	private Value value(String name, String getter) {
 		int index = indexOf(name);
-		if (index < values.size()) return values.get(index);
+		if (has(name)) return values.get(index);
 		throw new IllegalStateException(arguments.get(index).shown() + " was left out. Check it with args.has(\"" + name
 				+ "\"), or say what to use then, like args." + getter + "(\"" + name + "\", ...).");
 	}
@@ -198,7 +199,9 @@ public final class Args {
 	@Override
 	public String toString() {
 		StringBuilder text = new StringBuilder(command);
-		for (int i = 0; i < values.size(); i++) text.append(' ').append(arguments.get(i).name()).append('=').append(values.get(i).text());
+		for (int i = 0; i < values.size(); i++) {
+			if (values.get(i) != null) text.append(' ').append(arguments.get(i).name()).append('=').append(values.get(i).text());
+		}
 		return text.toString();
 	}
 }

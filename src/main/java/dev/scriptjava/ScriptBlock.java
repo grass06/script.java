@@ -23,6 +23,9 @@ import org.bukkit.inventory.ItemStack;
  *
  * <p>Minecraft can't have new blocks. So for the server it's a kind of giant mushroom block that nothing else uses, and the
  * resource pack says what that one looks like. With a 3D model it's a barrier, and players see an item in the same place.
+ *
+ * <p>It can also be a normal block that's something special: {@code customBlock("fast_hopper", item(Material.HOPPER, "<gold>Fast
+ * hopper"))}.
  */
 public final class ScriptBlock {
 	/** What it's like when nobody says anything. Players always hear wood when they walk on it. */
@@ -36,6 +39,8 @@ public final class ScriptBlock {
 	final ScriptRuntime script;
 	final String name;
 	private final ItemStack item;
+	/** What it is when it's a normal block of Minecraft that's something special. Otherwise null. */
+	final Material normal;
 	private Look look;
 	/** What Minecraft has for it, or null when that isn't clear yet. */
 	volatile List<String> kinds;
@@ -66,10 +71,43 @@ public final class ScriptBlock {
 	ScriptBlock(ScriptRuntime script, String name, String picture, String title, String... lore) {
 		this.script = script;
 		this.name = Marks.key(name, "a block", "ruby_ore");
+		normal = null;
 		PackFolder.current.checkForBlock(picture);
 		look = new Look(picture, null, null, null);
 		item = item(script.platform(), this.name, title == null ? title(this.name) : title, lore);
-		item.editPersistentDataContainer(data -> script.platform().blocks().all.mark(data, this.name));
+		mark();
+	}
+
+	/** For a normal block that's something special. */
+	ScriptBlock(ScriptRuntime script, String name, ItemStack item) {
+		this.script = script;
+		this.name = Marks.key(name, "a block", "fast_hopper");
+		normal = item.getType();
+		String problem = script.platform().blocks().problem(normal);
+		if (problem != null) throw new IllegalArgumentException(problem);
+		like = normal;
+		look = new Look(null, null, null, null);
+		kinds = List.of();
+		this.item = item.asOne();
+		mark();
+	}
+
+	private void mark() {
+		item.editPersistentDataContainer(data -> script.platform().blocks().all.mark(data, name));
+	}
+
+	boolean isNormal() {
+		return normal != null;
+	}
+
+	/** Whether others look the same to the server, so that the world has to remember which ones are these. */
+	boolean isRemembered() {
+		return isNormal() || look.isModel();
+	}
+
+	/** Why it's more than block data, like "has a 3D model". */
+	String more() {
+		return isNormal() ? "is something special" : "has a 3D model";
 	}
 
 	/** An item that looks like the block with this name. */
@@ -85,7 +123,14 @@ public final class ScriptBlock {
 		return words.isEmpty() ? name : words.substring(0, 1).toUpperCase(Locale.ROOT) + words.substring(1);
 	}
 
+	private void checkForPictures() {
+		if (isNormal()) {
+			throw new IllegalStateException("The block '" + name + "' is a normal one, so it looks like always. For your own pictures, write customBlock(\"" + name + "\", \"picture.png\").");
+		}
+	}
+
 	private String checked(String picture) {
+		checkForPictures();
 		if (look.isModel()) throw new IllegalStateException("The block '" + name + "' has a 3D model, so it can't have a picture for only one side.");
 		if (Look.isModel(picture)) throw new IllegalArgumentException(picture + " is a 3D model, and that's always the whole block. Say it in customBlock.");
 		PackFolder.current.checkForBlock(picture);
@@ -123,6 +168,7 @@ public final class ScriptBlock {
 	 * look like tiles.
 	 */
 	public ScriptBlock turned() {
+		checkForPictures();
 		return look(checked(new Look(look.side(), look.top(), look.bottom(), look.front(), true)));
 	}
 
@@ -135,8 +181,8 @@ public final class ScriptBlock {
 
 	/**
 	 * Which block of Minecraft it behaves like: {@code like(Material.DIAMOND_ORE)}. That's for how long it takes to break it, the
-	 * tool for it, its sounds, and what explosions and pistons do to it. When you don't say it, it's like wood. One with a 3D
-	 * model always breaks with one click, and explosions and pistons do nothing to it.
+	 * tool for it, its sounds, and what explosions and pistons do to it. When you don't say it, it's like wood, and a normal block is
+	 * like it always is. One with a 3D model always breaks with one click, and explosions and pistons do nothing to it.
 	 */
 	public ScriptBlock like(Material block) {
 		if (!script.platform().blocks().isBlock(block)) throw new IllegalArgumentException("Material." + block + " isn't a block.");
@@ -288,7 +334,7 @@ public final class ScriptBlock {
 
 	/**
 	 * For everything else that wants to know a block, like {@code setBlockData}. When it has a front, that one looks to the
-	 * north. One with a 3D model has no data.
+	 * north. One with a 3D model has no data, and a normal one that's something special neither.
 	 */
 	public BlockData data() {
 		return data(BlockFace.NORTH);

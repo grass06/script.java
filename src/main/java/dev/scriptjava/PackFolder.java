@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.scriptjava.BlockKinds.Known;
+import dev.scriptjava.Blockbench.Project;
 import dev.scriptjava.PackFile.Kind;
 import dev.scriptjava.SourceFolder.Stamp;
 import java.io.IOException;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -62,8 +64,12 @@ final class PackFolder {
 	private final Consumer<String> log;
 	/** The own blocks of scripts. They're in the pack too. */
 	private final Supplier<Collection<Known>> blocks;
+	/** Whether the game has a sound with this name. */
+	private final Predicate<NamespacedKey> sounds;
 	/** By their names. Their content isn't there any more. */
 	private volatile Map<String, PackFile> files = Map.of();
+	/** What the projects of Blockbench look like in the world, by the names of their files. */
+	private volatile Map<String, Blueprint> blueprints = Map.of();
 	private volatile Pack pack;
 	/** What isn't in it, and why. */
 	private volatile List<String> problems = List.of();
@@ -73,14 +79,15 @@ final class PackFolder {
 	private long nextLook;
 
 	PackFolder(Path path, Consumer<String> log) {
-		this(path, log, List::of);
+		this(path, log, List::of, _ -> true);
 	}
 
-	/** @param blocks other threads ask for them too */
-	PackFolder(Path path, Consumer<String> log, Supplier<Collection<Known>> blocks) {
+	/** @param blocks other threads ask for them too, like for the sounds */
+	PackFolder(Path path, Consumer<String> log, Supplier<Collection<Known>> blocks, Predicate<NamespacedKey> sounds) {
 		this.path = path;
 		this.log = log;
 		this.blocks = blocks;
+		this.sounds = sounds;
 	}
 
 	/** Null when there's nothing in the folder. */
@@ -134,9 +141,17 @@ final class PackFolder {
 				problems.add(e.getMessage());
 			}
 		}
+		Map<String, Blueprint> projects = new HashMap<>();
 		for (PackFile file : List.copyOf(found.values())) {
 			try {
-				writer.add(file, name -> pictureOf(name, found));
+				if (file.kind() == Kind.PROJECT) {
+					Project project = Blockbench.read(file, name -> pictureOf(name, found), name -> soundOf(name, found));
+					writer.addProject(file, project);
+					projects.put(file.name(), project.blueprint().withoutCubes());
+					problems.addAll(project.problems());
+				} else {
+					writer.add(file, name -> pictureOf(name, found));
+				}
 				byte[] animation = contents.get(file.name() + ".mcmeta");
 				if (animation != null) writer.animate(file, animation);
 				count++;
@@ -159,6 +174,7 @@ final class PackFolder {
 		this.problems = List.copyOf(problems);
 		found.replaceAll((_, file) -> new PackFile(file.name(), file.kind(), file.key(), file.width(), file.height(), null));
 		files = Map.copyOf(found);
+		blueprints = Map.copyOf(projects);
 		String content = Stream.of(count == 0 ? "" : Plural.of(count, "file"), ownBlocks == 0 ? "" : Plural.of(ownBlocks, "block"))
 				.filter(what -> !what.isEmpty()).collect(Collectors.joining(", "));
 		return change(content.isEmpty() ? null : writer.zip(), content);
@@ -177,9 +193,10 @@ final class PackFolder {
 		return bytes < 1_000_000 ? Math.ceilDiv(bytes, 1000) + " KB" : String.format(Locale.ROOT, "%.1f MB", bytes / 1e6);
 	}
 
-	private static String hash(byte[] zip) {
+	/** Always the same for the same content. */
+	static String hash(byte[] content) {
 		try {
-			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(zip));
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(content));
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException("Every Java has it", e);
 		}
@@ -189,6 +206,18 @@ final class PackFolder {
 	private static PackFile pictureOf(String name, Map<String, PackFile> files) {
 		PackFile near = files.get(name + ".png");
 		return near != null ? near : files.get(name.substring(name.lastIndexOf('/') + 1) + ".png");
+	}
+
+	/** What an animation plays: a file in this folder, also without its ending, or a sound of the game. Null when it isn't there. */
+	private NamespacedKey soundOf(String name, Map<String, PackFile> files) {
+		String clean = name.replace('\\', '/');
+		// Blockbench remembers where it was on someone's computer.
+		String last = clean.substring(clean.lastIndexOf('/') + 1);
+		for (String each : List.of(clean, clean + ".ogg", last, last + ".ogg")) {
+			if (files.get(each) instanceof PackFile file && file.kind() == Kind.SOUND) return key(file.key());
+		}
+		NamespacedKey key = clean.contains(":/") ? null : NamespacedKey.fromString(clean);
+		return key != null && (!key.getNamespace().equals(NamespacedKey.MINECRAFT) || sounds.test(key)) ? key : null;
 	}
 
 	/** A resource pack that someone made with something else can be in the folder too. Its files stay as they are. */
@@ -334,9 +363,26 @@ final class PackFolder {
 		PackFile file = find(name);
 		return key(switch (file.kind()) {
 			case MODEL -> "model/";
+			case PROJECT -> "whole/";
 			case PICTURE -> TOOLS.matcher(item.name()).matches() ? "held/" : "flat/";
 			case SOUND -> throw new IllegalArgumentException(name + " isn't a picture.");
 		} + file.key());
+	}
+
+	/** What stands in the world. A project of Blockbench has bones and animations, and everything else is one piece. */
+	Blueprint blueprint(String name) {
+		NamespacedKey elsewhere = elsewhere(name);
+		if (elsewhere != null) return Blueprint.of(name, elsewhere);
+		Blueprint known = known(name);
+		if (known != null) return known;
+		PackFile file = find(name);
+		if (file.kind() != Kind.PROJECT) return Blueprint.of(name, model(name, Material.PAPER));
+		return Blockbench.read(file, picture -> pictureOf(picture, files), sound -> soundOf(sound, files)).blueprint().withoutCubes();
+	}
+
+	/** The one that players have. Null when it isn't in the resource pack, and when it's no project of Blockbench. */
+	Blueprint known(String name) {
+		return blueprints.get(name.replace('\\', '/'));
 	}
 
 	/** The picture itself, for what's behind a tab with advancements. */

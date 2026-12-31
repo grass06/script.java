@@ -117,8 +117,8 @@ final class PlacedBlocks {
 		nextRound = now + ROUND_TICKS;
 		kinds = blocks.known().stream().filter(known -> {
 			ScriptBlock own = blocks.all.named(known.name());
-			// When it has a 3D model, these are from the time before that.
-			return own != null && (!own.clocks.isEmpty() || own.look().isModel());
+			// When it isn't a mushroom block now, these are from the time before that.
+			return own != null && (!own.clocks.isEmpty() || own.isRemembered());
 		}).flatMap(known -> known.kinds().stream()).collect(Collectors.toSet());
 		toLookAt.clear();
 		toLookAt.addAll(platform.loadedChunks());

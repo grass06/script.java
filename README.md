@@ -34,9 +34,11 @@ public class Welcome extends Script {
   the anvil, a boss that comes back by itself after a while, or a world with your own terrain and your own sky.
 - **Your own blocks.** With your picture or a 3D model, like ruby ore, a chair, a lamp or a machine. They drop what you
   want, do something when players click them or every few seconds, and can be in the ground of new worlds and of the
-  normal one.
+  normal one. A normal chest, hopper or head can be something special too.
 - **Your own pictures and sounds.** Put them in a folder, and use them for items, blocks, armor, menus and in the chat.
   Players get them from your server while they join.
+- **Your own 3D models.** Save a project of Blockbench in that folder, and mobs, NPCs, blocks and items look like it.
+  Mobs play its animations when they walk, attack and die. Nobody needs a mod for that.
 - **Moments that players remember.** `cutscene` lets their view fly around like in a film, `toast` shows a little window
   like for an advancement, and `melody` plays a few notes.
 - **Your own advancements.** They get their own tab next to Minecraft's, with lines, hidden ones and "57/100". Players
@@ -50,7 +52,8 @@ public class Welcome extends Script {
   people who don't write code.
 - **Placeholders work.** Use the ones of PlaceholderAPI in your text, or make your own for other plugins.
 - **Websites and Discord are close.** `fetch` gets something from a website, and `discord` writes in a channel. With
-  `website("/top", ...)` your server has its own pages.
+  `discordBot` you also get what people write there, and commands on Discord. With `website("/top", ...)` your server
+  has its own pages.
 - **Scripts can share code.** They all can use what's in the `shared` folder, and libraries from Maven Central.
 - **There's a lot to start from.** `/script example` adds one of more than 30 whole scripts, like homes, a shop, land
   claims or a boss.

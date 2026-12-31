@@ -1,9 +1,11 @@
 package dev.scriptjava;
 
+import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
 import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import dev.scriptjava.BlockKinds.Known;
 import dev.scriptjava.ModelBlocks.Model;
+import io.papermc.paper.event.block.BlockBreakBlockEvent;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import java.util.Collection;
 import java.util.HashMap;
@@ -21,6 +23,7 @@ import org.bukkit.ExplosionResult;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.RegionAccessor;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -35,13 +38,18 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockFormEvent;
+import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockIgniteEvent.IgniteCause;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
@@ -71,10 +79,26 @@ final class OwnBlocks {
 		/** @param kind like "minecraft:mushroom_stem[down=true,...]" */
 		BlockData data(String kind);
 
+		/**
+		 * A normal block.
+		 *
+		 * @param front where that one looks to. To the north, a hopper still goes down
+		 */
+		BlockData data(Material block, BlockFace front);
+
 		/** Mushroom blocks close their sides when there's another one next to them. Stops that, because it would make other kinds of them. */
 		void keepKinds() throws ReflectiveOperationException;
 
 		boolean isBlock(Material material);
+
+		/** Whether it's only one block, and everything in it falls out when someone breaks it. */
+		boolean isSimple(Material block);
+
+		/** Gives a block what a player's item would give it: a name, and the skin of a head. */
+		void dress(RegionAccessor where, int x, int y, int z, ItemStack item);
+
+		/** Whether someone with their feet at this height stands on it. */
+		boolean isTop(Block block, double height);
 
 		/** What a player looks at and is close enough to break, or null. */
 		Block target(Player player);
@@ -100,7 +124,7 @@ final class OwnBlocks {
 		boolean isReplaceable(Block block);
 
 		/**
-		 * Lets a player place a block, when there's room for it and no plugin says no.
+		 * Lets a player place a block when there's room for it, and no plugin says no.
 		 *
 		 * @param item what they hold
 		 */
@@ -110,6 +134,15 @@ final class OwnBlocks {
 		void playSound(Block at, Material like, boolean isNew);
 
 		void drop(Block at, ItemStack item);
+
+		/** Puts everything into a chest that it only gets when someone opens it. */
+		void fill(Block block);
+
+		/**
+		 * Lets these things fall out of a block that someone broke, and not what Minecraft has for it. What was in it stays, and what
+		 * fell off its sides.
+		 */
+		void changeDrops(BlockDropItemEvent event, List<ItemStack> drops);
 
 		float blastResistance(Material block);
 
@@ -140,6 +173,9 @@ final class OwnBlocks {
 		void put(LimitedRegion region, int x, int y, int z, int turns);
 	}
 
+	/** What falls out of a block. */
+	private record Loot(Block block, List<ItemStack> items) {}
+
 	/** In the order of the kinds of a block. */
 	static final List<BlockFace> FRONTS = List.of(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST);
 	/** How strong a TNT is. */
@@ -154,7 +190,7 @@ final class OwnBlocks {
 	static volatile OwnBlocks current;
 
 	final Marks<ScriptBlock> all = new Marks<>("block");
-	/** The ones with a 3D model. */
+	/** The ones with a 3D model, and normal ones that are something special. */
 	final ModelBlocks models;
 	/** The ones that do something by themselves. */
 	final PlacedBlocks placed;
@@ -176,6 +212,8 @@ final class OwnBlocks {
 	/** What explodes now, and how strong it is. */
 	private UUID exploding;
 	private float power;
+	/** Of the one that someone breaks in this moment, or null. */
+	private Loot loot;
 
 	OwnBlocks(Platform platform, BlockKinds kinds, Game game) {
 		this.platform = platform;
@@ -189,7 +227,21 @@ final class OwnBlocks {
 	/** When the server starts: the blocks in the worlds are there before any script is. */
 	void read() {
 		kinds.read();
+		// Without its script, nobody knows any more what falls out of it.
+		listen(BlockPlaceEvent.class, EventPriority.LOWEST, event -> {
+			if (isWaiting(event.getItemInHand())) event.setCancelled(true);
+		});
 		if (!known().isEmpty() || kinds.isBroken()) start();
+		// The file knows nothing about normal blocks that are something special. Only the worlds do.
+		platform.loadedChunks().forEach(this::startFor);
+		if (!isStarted) listen(ChunkLoadEvent.class, EventPriority.LOWEST, event -> startFor(event.getChunk()));
+	}
+
+	/** They also need someone who looks after them when their script has a mistake. */
+	private void startFor(Chunk chunk) {
+		if (isStarted) return;
+		models.read(chunk);
+		if (models.hasAny()) start();
 	}
 
 	/** When the plugin stops. */
@@ -224,6 +276,13 @@ final class OwnBlocks {
 		return game.isBlock(material);
 	}
 
+	/** Why a normal block can't be something special, or null when it can. */
+	String problem(Material block) {
+		if (!game.isBlock(block)) return "Material." + block + " isn't a block. Take an item that's one, like a chest, or make it with customItem.";
+		return game.isSimple(block) ? null : "Material." + block + " can't be something special, because it's more than one block or keeps what's inside."
+				+ " Take one that isn't a bed, a door, a high plant or a shulker box.";
+	}
+
 	/** Finds a place for all blocks of a script among those of Minecraft. */
 	void save(ScriptRuntime script) {
 		all.of(script).forEach(block -> {
@@ -254,23 +313,24 @@ final class OwnBlocks {
 	}
 
 	BlockData data(ScriptBlock block, BlockFace front) {
-		if (block.look().isModel()) {
-			throw new IllegalStateException("The block '" + block.name + "' has a 3D model, and that's more than block data. Put it somewhere with place(block).");
+		if (block.isRemembered()) {
+			throw new IllegalStateException("The block '" + block.name + "' " + block.more() + ", and that's more than block data. Put it somewhere with place(block).");
 		}
 		return real(block, front);
 	}
 
-	/** What it is for the server. With a 3D model, that isn't all of it. */
+	/** What it is for the server. For some, that isn't all of it. */
 	private BlockData real(ScriptBlock block, BlockFace front) {
 		int turn = FRONTS.indexOf(front);
 		if (turn < 0) throw new IllegalArgumentException("The front can only look to the NORTH, EAST, SOUTH or WEST, not " + front + ".");
+		if (block.isNormal()) return game.data(block.normal, front);
 		List<String> kinds = kinds(block);
 		if (block.look().isModel()) return game.data("minecraft:" + model(block, front).type().name().toLowerCase(Locale.ROOT));
 		return game.data(kinds.get(block.look().front() == null ? 0 : turn));
 	}
 
 	private static Model model(ScriptBlock block, BlockFace front) {
-		return new Model(block.name, front, block.isSolid);
+		return block.isNormal() ? new Model(block.name, block.normal) : new Model(block.name, front, block.isSolid, null);
 	}
 
 	/** Turns a block of a world into an own one. */
@@ -278,28 +338,34 @@ final class OwnBlocks {
 		BlockData data = real(block, front);
 		Known before = knownAt(place);
 		if (before == null || !before.name().equals(block.name)) BlockVariables.forget(place);
-		if (block.look().isModel()) models.put(place, model(block, front));
+		if (block.isRemembered()) models.put(place, model(block, front));
 		BlockVariables.keep(place, () -> place.setBlockData(data));
+		if (block.isNormal()) dress(block, place);
 		models.check(place);
 		placed.add(place, block);
 	}
 
+	private void dress(ScriptBlock block, Block place) {
+		game.dress(place.getWorld(), place.getX(), place.getY(), place.getZ(), block.item());
+	}
+
 	/**
-	 * When a block has a 3D model now, the ones that are still in the world as mushroom blocks get it too.
+	 * When a block has a 3D model now, the ones that are still in the world as mushroom blocks get it too. The same for a normal one.
 	 *
-	 * @return which one of a script it is, or null
+	 * @return which one of the scripts it is, or null
 	 */
 	ScriptBlock renew(Block block, String kind) {
 		Known known = kinds.at(kind);
 		ScriptBlock own = running(known);
-		if (own != null && own.look().isModel()) put(own, block, FRONTS.get(known.kinds().indexOf(kind)));
+		if (own != null && own.isRemembered()) put(own, block, FRONTS.get(known.kinds().indexOf(kind)));
 		return own;
 	}
 
-	/** Like the other one, in a part of a world that's still being made. The place there is how many blocks away from the spot it is. */
+	/** Like the other one, in a part of the world that's still being made. The place there is how many blocks away from the spot it is. */
 	void put(ScriptBlock block, Spot spot, int x, int y, int z, BlockFace front) {
 		spot.set(x, y, z, real(block, front));
-		if (block.look().isModel()) ModelBlocks.put(spot.region(), spot.x() + x, spot.y() + y, spot.z() + z, model(block, front));
+		if (block.isNormal()) game.dress(spot.region(), spot.x() + x, spot.y() + y, spot.z() + z, block.item());
+		if (block.isRemembered()) ModelBlocks.put(spot.region(), spot.x() + x, spot.y() + y, spot.z() + z, model(block, front));
 	}
 
 	/**
@@ -319,7 +385,7 @@ final class OwnBlocks {
 		});
 		ModelBlocks.forEach(file.getPersistentDataContainer(), (place, model) -> found.put(place, (region, x, y, z, turns) -> {
 			BlockFace front = FRONTS.get((FRONTS.indexOf(model.front()) + turns) % FRONTS.size());
-			ModelBlocks.put(region, x, y, z, new Model(model.name(), front, model.isSolid()));
+			ModelBlocks.put(region, x, y, z, new Model(model.name(), front, model.isSolid(), model.normal()));
 		}));
 		return found;
 	}
@@ -328,16 +394,14 @@ final class OwnBlocks {
 		return type == Material.RED_MUSHROOM_BLOCK || type == Material.BROWN_MUSHROOM_BLOCK || type == Material.MUSHROOM_STEM;
 	}
 
-	/** Also when no script has it now. Null for a normal block. */
+	/** Also when no script has it now. Null for a normal block that's nothing special. */
 	Known knownAt(Block block) {
-		Material type = block.getType();
-		return ModelBlocks.isInvisible(type) ? knownModel(models.at(block)) : isMushroom(type) ? kinds.at(block.getBlockData().getAsString()) : null;
-	}
-
-	private Known knownModel(String name) {
+		Known kind = isMushroom(block.getType()) ? kinds.at(block.getBlockData().getAsString()) : null;
+		if (kind != null) return kind;
+		String name = models.at(block);
 		if (name == null) return null;
 		Known known = kinds.get(name);
-		// Someone can have deleted the file that knows it.
+		// The file doesn't know the normal ones, and someone can have deleted it.
 		return known != null ? known : new Known(name, List.of(), null);
 	}
 
@@ -351,7 +415,7 @@ final class OwnBlocks {
 		return running(knownAt(block));
 	}
 
-	/** @param item may be null. The answer is null when it's a normal one */
+	/** @param item may be null. The answer is null when it's normal */
 	ScriptBlock of(ItemStack item) {
 		return item == null ? null : all.of(item.getPersistentDataContainer());
 	}
@@ -378,7 +442,9 @@ final class OwnBlocks {
 		listen(BlockPlaceEvent.class, EventPriority.HIGH, this::placed);
 		listen(BlockPlaceEvent.class, EventPriority.LOWEST, event -> {
 			if (isTakingPlace(event)) event.setCancelled(true);
+			else remember(event);
 		});
+		listen(BlockPlaceEvent.class, EventPriority.MONITOR, this::placedNormal);
 		listen(PlayerBucketEmptyEvent.class, EventPriority.LOWEST, event -> {
 			// All others wash it away, and then it falls out.
 			if (event.getBucket() == Material.POWDER_SNOW_BUCKET && isSoft(event.getBlock())) event.setCancelled(true);
@@ -386,13 +452,38 @@ final class OwnBlocks {
 		listen(EntityChangeBlockEvent.class, EventPriority.MONITOR, event -> {
 			if (event.isCancelled() || !(event.getEntity() instanceof FallingBlock) || !isSoft(event.getBlock())) return;
 			ScriptBlock block = at(event.getBlock());
-			if (block != null) drop(event.getBlock(), block, 0);
+			if (block != null) drop(event.getBlock(), block);
 		});
+		// Sand falls down, and an enderman takes something away. But a special block stays what it is.
 		listen(EntityChangeBlockEvent.class, EventPriority.HIGH, event -> {
-			if (isWaiting(event.getBlock())) event.setCancelled(true);
+			if (isWaiting(event.getBlock()) || models.isLost(event.getBlock(), event.getBlockData())) event.setCancelled(true);
 		});
-		// A giant mushroom takes the place of other mushroom blocks.
-		listen(StructureGrowEvent.class, EventPriority.HIGH, event -> event.getBlocks().removeIf(state -> knownAt(state.getBlock()) != null));
+		// The same when copper gets old, ice melts or grass grows over dirt.
+		for (Class<? extends BlockGrowEvent> type : List.of(BlockGrowEvent.class, BlockFormEvent.class, BlockSpreadEvent.class)) {
+			listen(type, EventPriority.HIGH, event -> {
+				if (models.isLost(event.getBlock(), event.getNewState().getBlockData())) event.setCancelled(true);
+			});
+		}
+		listen(BlockFadeEvent.class, EventPriority.HIGH, event -> {
+			if (models.isLost(event.getBlock(), event.getNewState().getBlockData())) event.setCancelled(true);
+		});
+		listen(AnvilDamagedEvent.class, EventPriority.HIGH, event -> {
+			Location place = event.getInventory().getLocation();
+			if (place != null && models.at(place.getBlock()) != null) event.setCancelled(true);
+		});
+		// Water washes some of them away, like heads.
+		listen(BlockBreakBlockEvent.class, EventPriority.LOWEST, event -> {
+			Known known = knownAt(event.getBlock());
+			if (known == null) return;
+			event.getDrops().clear();
+			ScriptBlock block = running(known);
+			if (block != null) event.getDrops().addAll(drops(block, 0));
+		});
+		// A giant mushroom takes the place of other mushroom blocks. What it grows out of goes away.
+		listen(StructureGrowEvent.class, EventPriority.HIGH, event -> {
+			Material sapling = event.getLocation().getBlock().getType();
+			event.getBlocks().removeIf(state -> knownAt(state.getBlock()) != null && state.getBlock().getType() != sapling);
+		});
 		listen(BlockIgniteEvent.class, EventPriority.HIGH, event -> {
 			if (event.getCause() == IgniteCause.LAVA && !canBurn(event.getBlock())) event.setCancelled(true);
 		});
@@ -406,6 +497,11 @@ final class OwnBlocks {
 		listen(BlockBreakEvent.class, EventPriority.LOWEST, this::startBreaking);
 		listen(BlockBreakEvent.class, EventPriority.HIGH, this::breaking);
 		listen(BlockBreakEvent.class, EventPriority.MONITOR, this::broken);
+		// Early, because some scripts and plugins put everything right into the inventory then.
+		listen(BlockDropItemEvent.class, EventPriority.LOWEST, event -> {
+			if (loot != null && loot.block.equals(event.getBlock())) game.changeDrops(event, loot.items);
+			loot = null;
+		});
 		listen(BlockDestroyEvent.class, EventPriority.MONITOR, this::destroyed);
 		listen(ExplosionPrimeEvent.class, EventPriority.MONITOR, event -> {
 			exploding = event.getEntity().getUniqueId();
@@ -466,7 +562,14 @@ final class OwnBlocks {
 		Known known = block == null || player.getGameMode() == GameMode.CREATIVE || ModelBlocks.isInvisible(block.getType()) ? null : knownAt(block);
 		ScriptBlock own = running(known);
 		// When a script has a mistake, its blocks have to wait for it.
-		game.changeSpeed(player, known == null ? 1 : own == null ? 0 : game.breakSpeed(player, own.like) / game.breakSpeed(player, block.getType()));
+		game.changeSpeed(player, known == null ? 1 : own == null ? 0 : speed(player, block.getType(), own.like));
+	}
+
+	/** How many times as fast as usual a player breaks something when it's like another block. */
+	private double speed(Player player, Material type, Material like) {
+		double usual = game.breakSpeed(player, type);
+		// What breaks at once or never always does that.
+		return type == like || usual == 0 || Double.isInfinite(usual) ? 1 : game.breakSpeed(player, like) / usual;
 	}
 
 	private void click(PlayerInteractEvent event) {
@@ -493,7 +596,9 @@ final class OwnBlocks {
 			return;
 		}
 		ScriptBlock item = of(event.getItem());
-		if (item == null || event.useItemInHand() == Event.Result.DENY || isForBlock && game.reacts(player, clicked, event.getBlockFace())) return;
+		// The server places the normal ones. An item from the time when they had pictures isn't a block.
+		if (item == null || item.isNormal() && game.isBlock(event.getItem().getType())) return;
+		if (event.useItemInHand() == Event.Result.DENY || isForBlock && game.reacts(player, clicked, event.getBlockFace())) return;
 		used(player, event);
 		place(player, item, clicked, event);
 	}
@@ -514,17 +619,51 @@ final class OwnBlocks {
 		BlockFace front = player.getFacing().getOppositeFace();
 		BlockData data = real(block, front);
 		// Before anyone hears about the new block, so that they know which one it is.
-		if (block.look().isModel()) models.put(place, model(block, front));
+		if (block.isRemembered()) models.put(place, model(block, front));
 		boolean isPlaced = game.place(player, place, clicked, data, item, event.getHand());
 		if (isPlaced) models.check(place);
 		else models.forget(place);
 		if (!isPlaced) return;
+		if (block.isNormal()) dress(block, place);
 		// Its code can have made another one of it.
 		ScriptBlock now = at(place);
 		if (now != null) placed.add(place, now);
 		game.playSound(place, block.like, true);
 		player.swingHand(event.getHand());
 		if (player.getGameMode() != GameMode.CREATIVE) item.subtract();
+	}
+
+	/** The server places the normal ones. This is before the code of scripts, so that it knows which one it is. */
+	private void remember(BlockPlaceEvent event) {
+		Block place = event.getBlockPlaced();
+		ItemStack item = event.getItemInHand();
+		ScriptBlock block = of(item);
+		if (block == null) {
+			models.forget(place);
+			return;
+		}
+		if (!block.isNormal()) return;
+		// When its script says something else now, an old item is still what it was.
+		Model model = new Model(block.name, item.getType());
+		// Some plugins only want to know whether someone could build there.
+		if (!model.isAt(place)) return;
+		// Two slabs can be in one place. Then nobody would know which one is special.
+		if (before(event).anyMatch(state -> model.is(state.getBlockData()))) event.setCancelled(true);
+		else models.put(place, model);
+	}
+
+	private void placedNormal(BlockPlaceEvent event) {
+		ScriptBlock item = of(event.getItemInHand());
+		// It was there before, so it stays.
+		if (item == null || !item.isNormal() || isTakingPlace(event)) return;
+		Block place = event.getBlockPlaced();
+		if (event.isCancelled() || !event.canBuild()) {
+			models.forget(place);
+			return;
+		}
+		// Its code can have made another one of it.
+		ScriptBlock now = at(place);
+		if (now != null) placed.add(place, now);
 	}
 
 	private void placed(BlockPlaceEvent event) {
@@ -539,9 +678,11 @@ final class OwnBlocks {
 		ScriptBlock block = running(known);
 		if (block == null) {
 			if (player.getGameMode() != GameMode.CREATIVE) event.setCancelled(true);
-		} else if (block.mostXp > 0 && hasDrops(player, block) && !game.hasSilkTouch(player)) {
-			event.setExpToDrop(Script.random(block.leastXp, block.mostXp));
+			return;
 		}
+		boolean hasXp = block.mostXp > 0 && hasDrops(player, block) && !game.hasSilkTouch(player);
+		// A spawner would always give some, and someone could put it there again and again.
+		event.setExpToDrop(hasXp ? Script.random(block.leastXp, block.mostXp) : 0);
 	}
 
 	private boolean hasDrops(Player player, ScriptBlock block) {
@@ -553,37 +694,38 @@ final class OwnBlocks {
 		if (block != null && block.broken != null) block.run(() -> block.broken.run(event.getPlayer(), event.getBlock(), event));
 	}
 
+	/** What falls out only comes with the next event. When there's none, another plugin just wanted to know whether someone can break it. */
 	private void broken(BlockBreakEvent event) {
+		loot = null;
 		ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
 		if (block == null) return;
-		Player player = event.getPlayer();
-		boolean dropsThings = event.isDropItems() && hasDrops(player, block);
-		// There would be mushrooms.
-		event.setDropItems(false);
+		if (block.isNormal()) game.fill(event.getBlock());
+		loot = new Loot(event.getBlock(), hasDrops(event.getPlayer(), block) ? drops(event.getPlayer(), block) : List.of());
 		leaves(event.getBlock(), block);
 		game.playSound(event.getBlock(), block.like, false);
 		if (block.look().isModel()) game.crumble(event.getBlock(), block.item());
-		if (!dropsThings) return;
-		if (game.hasSilkTouch(player) && block.drops != null && !block.drops.isEmpty()) game.drop(event.getBlock(), block.item());
-		else drop(event.getBlock(), block, block.like.name().endsWith("_ORE") ? game.fortune(player) : 0);
 	}
 
-	/** Its light goes at once. Everything else can wait. */
+	/** Its light goes at once, and the next normal block there is nothing special. Everything else can wait. */
 	private void leaves(Block place, ScriptBlock block) {
 		if (block.light > 0) platform.runLater(1, () -> placed.check(place));
+		if (block.isNormal()) platform.runLater(1, () -> models.check(place));
+	}
+
+	/** With what this player holds. */
+	private List<ItemStack> drops(Player player, ScriptBlock block) {
+		if (game.hasSilkTouch(player) && block.drops != null && !block.drops.isEmpty()) return List.of(block.item());
+		return drops(block, block.like.name().endsWith("_ORE") ? game.fortune(player) : 0);
 	}
 
 	/** @param fortune works like for the ores of Minecraft */
-	private void drop(Block at, ScriptBlock block, int fortune) {
-		if (block.drops == null) {
-			game.drop(at, block.item());
-			return;
-		}
-		for (ItemStack item : block.drops) {
-			ItemStack dropped = item.clone();
-			dropped.setAmount(item.getAmount() * Math.max(1, Script.random(0, fortune + 1)));
-			game.drop(at, dropped);
-		}
+	private static List<ItemStack> drops(ScriptBlock block, int fortune) {
+		if (block.drops == null) return List.of(block.item());
+		return block.drops.stream().map(item -> item.asQuantity(item.getAmount() * Math.max(1, Script.random(0, fortune + 1)))).toList();
+	}
+
+	private void drop(Block at, ScriptBlock block) {
+		drops(block, 0).forEach(item -> game.drop(at, item));
 	}
 
 	/** By something else than a player, like a wither or a command. */
@@ -594,7 +736,7 @@ final class OwnBlocks {
 		if (block != null) leaves(event.getBlock(), block);
 		if (!event.willDrop()) return;
 		event.setWillDrop(false);
-		if (block != null) drop(event.getBlock(), block, 0);
+		if (block != null) drop(event.getBlock(), block);
 	}
 
 	/** The events don't say how strong it is, but when things get lost, that's one in so many. */
@@ -613,8 +755,9 @@ final class OwnBlocks {
 			ScriptBlock is = at(block);
 			block.setType(Material.AIR);
 			placed.check(block);
+			models.check(block);
 			BlockVariables.forget(block);
-			if (Math.random() < yield) drop(block, is, 0);
+			if (Math.random() < yield) drop(block, is);
 		}
 	}
 
@@ -626,7 +769,7 @@ final class OwnBlocks {
 		if (known == null) return Blast.Cost.of(server, server);
 		ScriptBlock own = running(known);
 		// One without its script waits for it, and one with a 3D model is as hard as the server thinks.
-		return Blast.Cost.of(server, own == null ? Float.MAX_VALUE : isMushroom(type) ? game.blastResistance(own.like) : server);
+		return Blast.Cost.of(server, own == null ? Float.MAX_VALUE : ModelBlocks.isInvisible(type) ? server : game.blastResistance(own.like));
 	}
 
 	/** Whether it's an own block, but its script isn't there. */
@@ -635,14 +778,22 @@ final class OwnBlocks {
 		return known != null && running(known) == null;
 	}
 
+	private boolean isWaiting(ItemStack item) {
+		return item != null && all.isMarked(item.getPersistentDataContainer()) && of(item) == null;
+	}
+
 	private boolean isSoft(Block block) {
 		return block.getType() == Material.STRUCTURE_VOID && models.at(block) != null;
 	}
 
-	/** The server thinks that structure void is like grass. A bed needs two places. */
+	/** The server thinks that structure void is like grass, and a slab can have another one on top. */
 	boolean isTakingPlace(BlockPlaceEvent event) {
-		Stream<BlockState> before = event instanceof BlockMultiPlaceEvent more ? more.getReplacedBlockStates().stream() : Stream.ofNullable(event.getBlockReplacedState());
-		return before.anyMatch(state -> state.getType() == Material.STRUCTURE_VOID && models.at(state.getBlock()) != null);
+		return before(event).anyMatch(models::wasAt);
+	}
+
+	/** What was there. A bed needs two places. */
+	private static Stream<BlockState> before(BlockPlaceEvent event) {
+		return event instanceof BlockMultiPlaceEvent more ? more.getReplacedBlockStates().stream() : Stream.ofNullable(event.getBlockReplacedState());
 	}
 
 	/** For lava, all mushroom blocks are like wood. */
@@ -660,8 +811,8 @@ final class OwnBlocks {
 
 	private boolean isStuck(List<Block> pushed) {
 		return pushed.stream().anyMatch(block -> {
-			// A piston would break structure void.
-			if (ModelBlocks.isInvisible(block.getType())) return models.at(block) != null;
+			// It would break structure void, and the world only remembers where they are now.
+			if (models.at(block) != null) return true;
 			ScriptBlock own = at(block);
 			return own == null ? isWaiting(block) : own.light > 0 || !game.canBePushed(own.like);
 		});
@@ -681,15 +832,22 @@ final class OwnBlocks {
 	private void move(PlayerMoveEvent event) {
 		if (event.isCancelled()) return;
 		Player player = event.getPlayer();
-		Location to = event.getTo();
-		// These blocks are as high as a whole one. When the feet are somewhere in between, there's something else below them.
-		if (to.getY() != to.getBlockY() || player.getGameMode() == GameMode.SPECTATOR) {
+		Block below = player.getGameMode() == GameMode.SPECTATOR ? null : below(event.getTo());
+		if (below == null) {
 			standing.remove(player);
 			return;
 		}
-		Block below = to.getBlock().getRelative(BlockFace.DOWN);
 		if (below.equals(standing.put(player, below))) return;
 		ScriptBlock block = at(below);
 		if (block != null && block.step != null) block.run(() -> block.step.run(player, below));
+	}
+
+	/** What someone stands on, or null when there's nothing. */
+	private Block below(Location feet) {
+		Block in = feet.getBlock();
+		boolean isWhole = feet.getY() == feet.getBlockY();
+		// Most blocks are as high as a whole one. But a slab isn't, and with a pressure plate, the feet are in the same place.
+		if (models.at(in) != null && (isWhole || game.isTop(in, feet.getY()))) return in;
+		return isWhole ? in.getRelative(BlockFace.DOWN) : null;
 	}
 }

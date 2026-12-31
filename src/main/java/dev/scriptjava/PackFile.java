@@ -25,8 +25,10 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 record PackFile(String name, Kind kind, String key, int width, int height, byte[] content) {
 	enum Kind {
 		PICTURE,
-		/** A 3D model from Blockbench. */
+		/** A 3D model for an item or a block, like Minecraft has them. */
 		MODEL,
+		/** A 3D model like Blockbench saves it. It can have bones and animations. */
+		PROJECT,
 		SOUND
 	}
 
@@ -61,10 +63,13 @@ record PackFile(String name, Kind kind, String key, int width, int height, byte[
 				yield new PackFile(name, Kind.SOUND, key, 0, 0, content);
 			}
 			case "json" -> new PackFile(name, Kind.MODEL, key, 0, 0, content);
+			case "bbmodel" -> {
+				Blockbench.json(name, content);
+				yield new PackFile(name, Kind.PROJECT, key, 0, 0, content);
+			}
 			case "mp3", "wav", "flac", "m4a" -> throw new IllegalArgumentException(name + " isn't an OGG file, and Minecraft only plays those.");
-			case "bbmodel" -> throw new IllegalArgumentException(name + " is a project of Blockbench. Export it there: File > Export > Export Block/Item Model.");
 			default -> throw new IllegalArgumentException(name + " isn't something that Minecraft can use."
-					+ " It takes pictures (PNG), sounds (OGG) and models from Blockbench (JSON).");
+					+ " It takes pictures (PNG), sounds (OGG) and 3D models from Blockbench (BBMODEL or JSON).");
 		};
 	}
 

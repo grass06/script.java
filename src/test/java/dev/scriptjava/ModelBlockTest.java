@@ -183,7 +183,7 @@ class ModelBlockTest extends RunningScriptTest {
 		platform.fire(new PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null, place, BlockFace.UP, EquipmentSlot.HAND));
 		assertEquals(1, platform.blocks.speeds.get(player));
 
-		platform.fire(new BlockBreakEvent(place, player));
+		platform.blocks.breakIt(player, place);
 		assertEquals(List.of("chair at 1 64 1"), platform.blocks.dropped.stream().map(text -> text.replaceFirst(".*Chair", "chair")).toList());
 		assertEquals(List.of("broken OAK_PLANKS at 1 64 1"), platform.blocks.sounds);
 		assertEquals(1, platform.blocks.crumbled);

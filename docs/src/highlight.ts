@@ -19,9 +19,9 @@ const KEYWORDS = words(`abstract boolean break byte case catch char class contin
 	record return short static super switch this throw true try void while`);
 /** What every script has. */
 const OWN = words(`setting on command playerCommand later every repeat everyDay steps pause pauseUntil async sync ticks seconds minutes hours
-	menu storage askForItems trades customItem customBlock customEnchant customMob customAdvancement ask form confirm standStill sit cutscene area paste hologram npc sidebar hideSidebar bossBar hideBossBar tabList nameTag resetNameTag skin resetSkin putAway giveBack game sendToServer permissions recipe furnaceRecipe
+	menu storage askForItems trades customItem customBlock customEnchant customMob customAdvancement ask form confirm standStill sit cutscene area paste hologram npc model animate sidebar hideSidebar bossBar hideBossBar tabList nameTag resetNameTag skin resetSkin putAway giveBack game sendToServer permissions recipe furnaceRecipe
 	placeholder placeholders broadcast send actionBar title toast book sound melody effect texture icon bigIcon background text plain escape smallCaps chatFormat money onCooldown cooldownLeft resetCooldown timeText
-	random chance world emptyWorld flatWorld normalWorld copyWorld deleteWorld terrain customBiome noise line circle sphere particles picture player players console item head firework log name plugin vars fetch request urlEncode discord website page webAddress`);
+	random chance world emptyWorld flatWorld normalWorld copyWorld deleteWorld terrain customBiome noise line circle sphere particles picture player players console item head firework log name plugin vars fetch request urlEncode discord discordBot website page webAddress`);
 
 function words(text: string): Set<string> {
 	return new Set(text.split(/\s+/));

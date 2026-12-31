@@ -1,6 +1,6 @@
 # textures
 
-Your own pictures, armor, 3D models and sounds. Players get them by themselves, in a resource pack.
+Your own pictures, armor, 3D models with animations, and sounds. Players get them by themselves, in a resource pack.
 
 ## pictures on items
 
@@ -25,7 +25,7 @@ You don't have to make a resource pack. script.java puts all files of that folde
 |---|---|
 | PNG, or another picture | Put it on items, [on blocks](blocks.md#your-own-block), [in texts](#icons-in-texts), [behind menus](#menu-background) or [on armor](#armor-and-hats) |
 | OGG | Play it as [a sound](#your-own-sounds) |
-| JSON from Blockbench | Give items [a 3D model](#3d-models), or [make blocks with it](blocks.md#blocks-with-3d-models) |
+| BBMODEL, a project of Blockbench | Give items [a 3D model](#3d-models), [make blocks with it](blocks.md#blocks-with-3d-models), or let [mobs and NPCs](#models-that-move) look like it |
 
 Files can also be in folders, like `texture(item, "gems/ruby.png")`. When Minecraft can't use one of them, the console says why.
 
@@ -91,24 +91,78 @@ The picture for `armor` has 64 x 32 pixels and is painted like Minecraft's own. 
 
 ## 3d models
 
-<!-- search: blockbench bbmodel model json custom item block furniture statue item display cosmetic hat gun weapon -->
+<!-- search: blockbench bbmodel model json custom item block furniture item display cosmetic hat gun weapon export -->
 
-Make them with [Blockbench](https://www.blockbench.net), as a "Java Block/Item". Then choose File > Export > Export Block/Item Model there, and save the file in the folder `pack`. The pictures of the model go next to it, with the names that they have in Blockbench.
+Make them with [Blockbench](https://www.blockbench.net), and save the project in the folder `pack`. That's the file with `.bbmodel` at the end. You don't have to export anything, and the pictures are in that file too.
 
 ```java
-customItem("lantern", item(Material.TORCH, "<yellow>Old lantern")).texture("lantern.json");
-
-// It can also stand in the world
-playerCommand("statue", (player, args) -> {
-	player.getWorld().spawn(player.getLocation(), ItemDisplay.class, statue -> {
-		statue.setItemStack(texture(item(Material.STICK, "Dragon"), "dragon.json"));
-	});
-}).permission("my.statue");
+customItem("lantern", item(Material.TORCH, "<yellow>Old lantern")).texture("lantern.bbmodel");
 ```
 
-How big it is in the hand, on the head and in the world is what you choose in Blockbench under "Display".
+When it's a "Java Block/Item" in Blockbench, you choose there how big it is in the hand and on the head, under "Display". All other projects get as big as a normal item.
 
-For chairs, lamps and other things that players place, [make a block with it](blocks.md#blocks-with-3d-models).
+For chairs, lamps and other things that players place, [make a block with it](blocks.md#blocks-with-3d-models). And with `model`, it stands [somewhere in the world](#models-that-move).
+
+A JSON file that Blockbench exported as a Block/Item Model works too. Its pictures go next to it, with the names that they have in Blockbench.
+
+## models that move
+
+<!-- search: animation animate animated blockbench bbmodel bone bones rig modelengine model engine bettermodel mythicmobs custom mob boss npc statue decoration windmill door keyframe idle walk attack death hitbox sound effects -->
+
+`model` puts a project of Blockbench in the world, with its animations. The one with the name `idle` plays all the time.
+
+You don't have one yet? Take [this robot](https://grass06.github.io/script.java/robot.bbmodel), or let `/script get https://grass06.github.io/script.java/robot.bbmodel` put it in the folder `pack`. It can do everything that's below. [`scripts/RobotPet.java`](scripts.md#robotpetjava) makes a pet out of it.
+
+```java
+Model windmill = model(new Location(world("world"), 20.5, 70, 5.5), "windmill.bbmodel").size(2);
+windmill.onClick(player -> windmill.animate("fast"));
+```
+
+It isn't saved in the world, so there are never two of them. When the script goes, the windmill goes too.
+
+Mobs and NPCs can also look like that. Their name is above it, and nobody sees what's inside.
+
+```java
+customMob("golem", Zombie.class, "<gray>Stone golem")
+		.health(80)
+		.speed(0.7)
+		.model("golem.bbmodel")
+		.every(seconds(10), golem -> {
+			animate(golem, "stomp");
+			// The foot is on the ground after half a second
+			later(10, () -> {
+				for (Player player : golem.getLocation().getNearbyPlayers(5)) player.setVelocity(new Vector(0, 0.8, 0));
+			});
+		});
+
+Npc guard = npc(new Location(world("world"), 10.5, 64, 3.5, 180, 0), "<gold>Guard").model("guard.bbmodel").lookAtPlayers();
+guard.onClick(player -> guard.animate("wave"));
+```
+
+Animations with these names play by themselves:
+
+| Name in Blockbench | When it plays |
+| --- | --- |
+| `idle` | All the time, when there's nothing else to do |
+| `walk` | While it moves |
+| `attack` | It hits someone, or it shoots |
+| `hurt` | It loses health. It's also red for a moment then, like all mobs |
+| `spawn` | It just appeared |
+| `death` | It dies. Without this one it falls over, like all mobs |
+
+All others play when you say so. What comes after the last picture is "Loop Mode" in Blockbench: play once, hold on the last frame, or loop. With `animate(golem, "idle")` it stops.
+
+Two groups are special in Blockbench. The one with the name `head` looks where the mob looks. And what's in `hitbox` isn't there for players: it only says how high the name is, and where they can hit it and click on it.
+
+- The north side in Blockbench is the front.
+- A zombie with a model is still a zombie, and it sounds like one. `golem.setSilent(true)` makes it quiet.
+- When its model is much bigger or smaller, the zombie inside gets as high as that. So players and arrows hit it where they see it. For a wide model take a wide mob, like a cow or a ravager.
+- Don't take spiders, endermen, phantoms and breezes. Players would see their eyes.
+- Someone in spectator mode sees the zombie inside too, half transparent. That's how Minecraft shows them everything that's invisible.
+- Minecraft only knows cubes. When something else is in your project, like a mesh, the console says what's missing.
+- Formulas in animations work too, like `math.sin(query.anim_time * 90) * 5`.
+- Animations can have sounds. In Blockbench that's "Animate Effects" at the timeline. Under "Effect" write a sound of the game, like `entity.iron_golem.attack`, or the name of an OGG file in the folder `pack`.
+- When you save the project again, everyone sees the new one right away.
 
 ## your own sounds
 

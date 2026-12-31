@@ -6,11 +6,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
+import org.bukkit.RegionAccessor;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -57,6 +61,14 @@ final class FakeBlocks implements OwnBlocks.Game {
 	final Set<Material> clear = new HashSet<>(Set.of(Material.BARRIER, Material.STRUCTURE_VOID));
 	/** How often it looked through a chunk. */
 	int searches;
+	/** How much XP Minecraft gives for a block. */
+	int usualXp;
+	/** More than one block, like a bed. */
+	final Set<Material> complicated = new HashSet<>();
+	/** Not as high as a whole block. */
+	final Map<Material, Double> heights = new HashMap<>();
+	/** The items that gave a block their name, like "ruby at 1 2 3". */
+	final List<String> dressed = new ArrayList<>();
 
 	FakeBlocks(FakePlatform platform) {
 		this.platform = platform;
@@ -64,6 +76,15 @@ final class FakeBlocks implements OwnBlocks.Game {
 
 	private static String at(Block block) {
 		return " at " + block.getX() + " " + block.getY() + " " + block.getZ();
+	}
+
+	/** Like the server when someone breaks a block: what falls out comes in an event of its own. */
+	BlockBreakEvent breakIt(Player player, Block block) {
+		BlockBreakEvent event = new BlockBreakEvent(block, player);
+		event.setExpToDrop(usualXp);
+		platform.fire(event);
+		if (!event.isCancelled() && event.isDropItems()) platform.fire(new BlockDropItemEvent(block, null, player, new ArrayList<>()));
+		return event;
 	}
 
 	@Override
@@ -78,9 +99,33 @@ final class FakeBlocks implements OwnBlocks.Game {
 	}
 
 	@Override
-	public boolean isBlock(Material material) {
-		return material != Material.STICK;
+	public BlockData data(Material block, BlockFace front) {
+		String name = "minecraft:" + block.name().toLowerCase(Locale.ROOT);
+		return data(front == BlockFace.NORTH ? name : name + "[facing=" + front.name().toLowerCase(Locale.ROOT) + "]");
 	}
+
+	@Override
+	public boolean isBlock(Material material) {
+		return material != Material.STICK && material != Material.TRIAL_KEY;
+	}
+
+	@Override
+	public boolean isSimple(Material block) {
+		return !complicated.contains(block);
+	}
+
+	@Override
+	public void dress(RegionAccessor where, int x, int y, int z, ItemStack item) {
+		dressed.add(item + " at " + x + " " + y + " " + z);
+	}
+
+	@Override
+	public boolean isTop(Block block, double height) {
+		return height == block.getY() + heights.getOrDefault(block.getType(), 1.0);
+	}
+
+	@Override
+	public void fill(Block block) {}
 
 	@Override
 	public Block target(Player player) {
@@ -127,15 +172,20 @@ final class FakeBlocks implements OwnBlocks.Game {
 		if (!hasRoom || !isReplaceable(place)) return false;
 		BlockData before = place.getBlockData();
 		place.setBlockData(block);
-		BlockState replaced = FakeWorld.proxy(BlockState.class, (_, method, _) -> {
-			if (method.getName().equals("getType")) return before.getMaterial();
-			if (method.getName().equals("getBlock")) return place;
-			throw new UnsupportedOperationException(method.toString());
-		});
-		BlockPlaceEvent event = new BlockPlaceEvent(place, replaced, against, item, player, true, hand);
+		BlockPlaceEvent event = new BlockPlaceEvent(place, state(place, before.getMaterial()), against, item, player, true, hand);
 		platform.fire(event);
 		if (event.isCancelled()) place.setBlockData(before);
 		return !event.isCancelled();
+	}
+
+	/** What's in a place before or after something happens. */
+	static BlockState state(Block place, Material type) {
+		return FakeWorld.proxy(BlockState.class, (_, method, _) -> switch (method.getName()) {
+			case "getType" -> type;
+			case "getBlock" -> place;
+			case "getBlockData" -> FakeWorld.data("minecraft:" + type.name().toLowerCase(Locale.ROOT));
+			default -> throw new UnsupportedOperationException(method.toString());
+		});
 	}
 
 	@Override
@@ -151,6 +201,11 @@ final class FakeBlocks implements OwnBlocks.Game {
 	@Override
 	public void drop(Block at, ItemStack item) {
 		dropped.add(item + at(at));
+	}
+
+	@Override
+	public void changeDrops(BlockDropItemEvent event, List<ItemStack> drops) {
+		drops.forEach(item -> drop(event.getBlock(), item));
 	}
 
 	@Override

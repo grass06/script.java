@@ -72,7 +72,7 @@ public final class Spot {
 	}
 
 	/** Whether it's half of a door or a big flower. */
-	private static boolean isTwoHigh(BlockData block) {
+	static boolean isTwoHigh(BlockData block) {
 		return block instanceof Bisected && !(block instanceof Stairs) && !(block instanceof TrapDoor);
 	}
 

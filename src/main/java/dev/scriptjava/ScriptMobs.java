@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -29,6 +30,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.EntityTransformEvent.TransformReason;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -38,6 +40,8 @@ final class ScriptMobs {
 	private static final int BAR_TICKS = 5;
 	/** In blocks. */
 	private static final double BAR_REACH = 50;
+	/** How old one is that just appeared. */
+	private static final int NEW_TICKS = 1;
 
 	private final ScriptRuntime script;
 	/** The ones in loaded parts of the worlds. */
@@ -76,7 +80,13 @@ final class ScriptMobs {
 			if (event.isCancelled() || event.getCause() == DamageCause.THORNS || isByCode()) return;
 			Entity attacker = event.getDamageSource().getCausingEntity();
 			ScriptMob<?> kind = ours(attacker);
-			if (kind != null) kind.hits(attacker, event);
+			if (kind == null) return;
+			kind.hits(attacker, event);
+			// With a bow, that was when it shot the arrow.
+			if (attacker.equals(event.getDamager())) model(attacker).ifPresent(model -> model.react("attack"));
+		});
+		script.listen(ProjectileLaunchEvent.class, EventPriority.MONITOR, event -> {
+			if (!event.isCancelled() && event.getEntity().getShooter() instanceof Entity shooter) model(shooter).ifPresent(model -> model.react("attack"));
 		});
 		script.listen(EntityDamageEvent.class, EventPriority.HIGH, event -> {
 			ScriptMob<?> kind = ours(event.getEntity());
@@ -86,6 +96,9 @@ final class ScriptMobs {
 		script.listen(EntityDeathEvent.class, EventPriority.HIGH, event -> {
 			ScriptMob<?> kind = ours(event.getEntity());
 			if (kind != null && !event.isCancelled()) kind.dies(event);
+		});
+		script.listen(EntityDeathEvent.class, EventPriority.MONITOR, event -> {
+			if (!event.isCancelled()) model(event.getEntity()).ifPresent(ShownModel::dies);
 		});
 		script.listen(EntityTransformEvent.class, EventPriority.HIGH, event -> {
 			// A king that drowns would only be a drowned zombie.
@@ -119,7 +132,18 @@ final class ScriptMobs {
 		Present<T> added = new Present<>(kind, kind.type.cast(entity));
 		Present<?> before = present.put(entity.getUniqueId(), added);
 		if (before != null) before.stop();
+		added.showModel();
 		kind.habits.forEach(added::start);
+	}
+
+	/** Gives the ones that are there now the 3D model of their kind. */
+	void showModels(ScriptMob<?> kind) {
+		for (Present<?> each : present.values()) if (each.kind == kind) each.showModel();
+	}
+
+	/** Empty when this one looks like it is. */
+	private Optional<ShownModel> model(Entity mob) {
+		return Optional.ofNullable(present.get(mob.getUniqueId())).map(each -> each.model);
 	}
 
 	/** Finds the ones that were there before the script. */
@@ -150,6 +174,7 @@ final class ScriptMobs {
 		double health = mob.getHealth();
 		double lost = Math.min(event.getFinalDamage(), health);
 		if (!(lost > 0)) return;
+		model(mob).ifPresent(ShownModel::isHurt);
 		if (event.getDamageSource().getCausingEntity() instanceof Player player) {
 			damage.computeIfAbsent(mob.getUniqueId(), _ -> new HashMap<>()).merge(player.getUniqueId(), lost, Double::sum);
 		}
@@ -177,7 +202,11 @@ final class ScriptMobs {
 
 	/** When the script goes. */
 	void close() {
-		present.values().forEach(Present::hideBar);
+		present.values().forEach(each -> {
+			each.hideBar();
+			// Until the next version of the script is there.
+			script.platform().unhide(each.mob);
+		});
 		homes.forEach(MobHome::close);
 	}
 
@@ -189,6 +218,8 @@ final class ScriptMobs {
 		private final Set<Player> viewers = new HashSet<>();
 		/** Null until there's something to show. */
 		private BossBar bar;
+		/** Null when it looks like it is. */
+		private ShownModel model;
 
 		private Present(ScriptMob<T> kind, T mob) {
 			this.kind = kind;
@@ -205,6 +236,18 @@ final class ScriptMobs {
 		private void stop() {
 			habits.forEach(Task::cancel);
 			hideBar();
+			if (model != null) model.leave();
+		}
+
+		private void showModel() {
+			if (model != null) model.remove();
+			model = kind.model == null ? null : script.show(kind.model, () -> mob, () -> script.platform().size(mob));
+			if (model == null) {
+				script.platform().unhide(mob);
+				return;
+			}
+			model.cover(mob);
+			if (mob.getTicksLived() <= NEW_TICKS) model.react("spawn");
 		}
 
 		private void showBar() {

@@ -13,6 +13,7 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BundleContents;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.datacomponent.item.Equippable;
 import io.papermc.paper.datacomponent.item.ItemContainerContents;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
@@ -28,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -56,13 +59,18 @@ import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Biome;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.command.Command;
+import org.bukkit.entity.AbstractCubeMob;
+import org.bukkit.entity.Chicken;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -74,12 +82,15 @@ import org.bukkit.help.HelpTopic;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.structure.Structure;
@@ -92,6 +103,17 @@ final class BukkitPlatform implements Platform {
 	/** How servers talk to the proxy that players came through. In Minecraft it's bungeecord:main, and Velocity knows it too. */
 	private static final String PROXY = "BungeeCord";
 	private static final NamespacedKey WHEREABOUTS = new NamespacedKey(Marks.NAMESPACE, "whereabouts");
+	/** For mobs that have a 3D model, so that nobody should see what they really are. */
+	private static final NamespacedKey HIDDEN = new NamespacedKey(Marks.NAMESPACE, "hidden");
+	/** What makes a mob as high as its 3D model. */
+	private static final NamespacedKey FIT = new NamespacedKey(Marks.NAMESPACE, "model");
+	private static final double MUCH_SMALLER = 0.75;
+	private static final double MUCH_BIGGER = 1.35;
+	/** The game allows nothing smaller and nothing bigger. */
+	private static final double SMALLEST = 0.0625;
+	private static final double BIGGEST = 16;
+	/** The game has this look for items, and it doesn't draw anything. */
+	private static final NamespacedKey NOTHING = NamespacedKey.minecraft("air");
 	private static final List<EquipmentSlot> PLAYER_SLOTS = List.of(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.HEAD,
 			EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET);
 	private static final Task NOT_STARTED = new Task() {
@@ -150,8 +172,11 @@ final class BukkitPlatform implements Platform {
 	private final BukkitRecipes recipes;
 	/** What players looked like before scripts changed it. */
 	private final Map<Player, Optional<ProfileProperty>> ownSkins = new WeakHashMap<>();
+	/** How high mobs are in blocks when nothing changed their size. */
+	private final Map<EntityType, Double> heights = new HashMap<>();
 	private final ServerBoard serverBoard = new ServerBoard();
 	private final Websites websites = new Websites(this);
+	private final DiscordBots discordBots = new DiscordBots(this, DiscordBots.DISCORD, 1000);
 	private final Advancements advancements = new Advancements(this, new BukkitAdvancements());
 	private final OwnBlocks blocks;
 	/** They stay for a while, because the next ones often come soon. */
@@ -441,6 +466,11 @@ final class BukkitPlatform implements Platform {
 	}
 
 	@Override
+	public DiscordBots discordBots() {
+		return discordBots;
+	}
+
+	@Override
 	public Advancements advancements() {
 		return advancements;
 	}
@@ -486,9 +516,23 @@ final class BukkitPlatform implements Platform {
 		return place.getWorld().spawn(place, type, reason, true, mob -> {
 			// Some spiders have a rider.
 			mob.getPassengers().forEach(Entity::remove);
-			if (mob.getVehicle() != null) mob.getVehicle().remove();
+			leaveMount(mob);
 			prepare.accept(mob);
 		});
+	}
+
+	/** Some small zombies ride on a chicken: on a new one, or on one that was there before. */
+	private static void leaveMount(Entity mob) {
+		Entity mount = mob.getVehicle();
+		if (mount == null) return;
+		if (mount.getTicksLived() == 0) {
+			mount.remove();
+			return;
+		}
+		// Maybe it belongs to a player.
+		mob.leaveVehicle();
+		// Otherwise it lays no eggs any more, and the game takes it away when nobody is around.
+		if (mount instanceof Chicken chicken) chicken.setIsChickenJockey(false);
 	}
 
 	@Override
@@ -537,6 +581,95 @@ final class BukkitPlatform implements Platform {
 	@Override
 	public double healthLeft(LivingEntity mob) {
 		return mob.getHealth() / mob.getAttribute(Attribute.MAX_HEALTH).getValue();
+	}
+
+	@Override
+	public double size(LivingEntity mob) {
+		double base = mob.getAttribute(Attribute.SCALE).getBaseValue();
+		double more = 1;
+		double times = 1;
+		for (AttributeModifier each : mob.getAttribute(Attribute.SCALE).getModifiers()) {
+			if (each.getKey().equals(FIT)) continue;
+			switch (each.getOperation()) {
+				case ADD_NUMBER -> base += each.getAmount();
+				case ADD_SCALAR -> more += each.getAmount();
+				case MULTIPLY_SCALAR_1 -> times *= 1 + each.getAmount();
+			}
+		}
+		return Math.clamp(base * more * times, SMALLEST, BIGGEST);
+	}
+
+	@Override
+	public void hide(LivingEntity mob, double height) {
+		mob.getPersistentDataContainer().set(HIDDEN, PersistentDataType.BOOLEAN, true);
+		setHidden(mob, true);
+		double times = height / height(mob);
+		// One that walks should still fit through doors when its model only has a hat.
+		if (mob.hasAI() && times > MUCH_SMALLER && times < MUCH_BIGGER) times = 1;
+		double size = size(mob);
+		fit(mob, Math.clamp(times, SMALLEST / size, BIGGEST / size));
+	}
+
+	@Override
+	public void unhide(LivingEntity mob) {
+		if (!mob.getPersistentDataContainer().has(HIDDEN)) return;
+		mob.getPersistentDataContainer().remove(HIDDEN);
+		setHidden(mob, false);
+		fit(mob, 1);
+	}
+
+	/** Without its size, because that can change at any time. */
+	private double height(LivingEntity mob) {
+		return cubes(mob) * heights.computeIfAbsent(mob.getType(), type -> {
+			// This one never gets into the world.
+			Entity example = mob.getWorld().createEntity(mob.getLocation(), type.getEntityClass());
+			return example.getHeight() / cubes(example);
+		});
+	}
+
+	/** Slimes have another size too. */
+	private static int cubes(Entity mob) {
+		return mob instanceof AbstractCubeMob cube ? cube.getSize() : 1;
+	}
+
+	/** @param times 1 for as high as usual */
+	private static void fit(LivingEntity mob, double times) {
+		AttributeInstance size = mob.getAttribute(Attribute.SCALE);
+		AttributeModifier before = size.getModifier(FIT);
+		if (Math.abs((before == null ? 0 : before.getAmount()) + 1 - times) < 0.001) return;
+		size.removeModifier(FIT);
+		if (times != 1) size.addTransientModifier(new AttributeModifier(FIT, times - 1, AttributeModifier.Operation.MULTIPLY_SCALAR_1));
+	}
+
+	private static void setHidden(LivingEntity mob, boolean isHidden) {
+		if (mob.isInvisible() != isHidden) mob.setInvisible(isHidden);
+		// The game still shows what someone invisible holds and wears.
+		EntityEquipment things = mob.getEquipment();
+		if (things == null) return;
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			ItemStack item = mob.canUseEquipmentSlot(slot) ? things.getItem(slot) : ItemStack.empty();
+			if (item.isEmpty() || NOTHING.equals(item.getData(DataComponentTypes.ITEM_MODEL)) == isHidden) continue;
+			Equippable worn = item.getData(DataComponentTypes.EQUIPPABLE);
+			if (isHidden) {
+				item.setData(DataComponentTypes.ITEM_MODEL, NOTHING);
+				if (worn != null) item.setData(DataComponentTypes.EQUIPPABLE, worn.toBuilder().assetId(null));
+			} else {
+				item.resetData(DataComponentTypes.ITEM_MODEL);
+				item.resetData(DataComponentTypes.EQUIPPABLE);
+			}
+			things.setItem(slot, item, true);
+			// Nobody wants to have a sword that they can't see.
+			if (isHidden && mob instanceof Mob) things.setDropChance(slot, 0);
+		}
+		if (isHidden && mob instanceof Mob && mob.getCanPickupItems()) mob.setCanPickupItems(false);
+	}
+
+	@Override
+	public ItemStack itemLike(NamespacedKey look, Color color) {
+		ItemStack item = ItemStack.of(Material.PAPER);
+		item.setData(DataComponentTypes.ITEM_MODEL, look);
+		if (color != null) item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addColor(color));
+		return item;
 	}
 
 	@Override

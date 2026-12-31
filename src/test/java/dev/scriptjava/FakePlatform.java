@@ -34,6 +34,7 @@ import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Chunk;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -273,6 +274,10 @@ final class FakePlatform implements Platform {
 	final Map<Player, Form> forms = new HashMap<>();
 	final Map<Player, CodeWindow> windows = new HashMap<>();
 	private final Websites websites = new Websites(this);
+	/** Where Discord is, and how many milliseconds it takes for a second. Set them before a script uses a bot. */
+	String discord = "http://nowhere.invalid";
+	long discordSecond = 1000;
+	private DiscordBots discordBots;
 	final FakeAdvancements games = new FakeAdvancements();
 	private final Advancements advancements = new Advancements(this, games);
 	/** Where the blocks of scripts are written down. This folder isn't there, so set it in a test that makes some. */
@@ -560,7 +565,9 @@ final class FakePlatform implements Platform {
 
 	@Override
 	public ItemStack item(Material type, String name, String... lore) {
-		return new FakeItem((type + " " + String.join(" ", name, String.join(" ", lore))).strip());
+		FakeItem item = new FakeItem((type + " " + String.join(" ", name, String.join(" ", lore))).strip());
+		item.type = type;
+		return item;
 	}
 
 	@Override
@@ -577,6 +584,12 @@ final class FakePlatform implements Platform {
 	@Override
 	public Websites websites() {
 		return websites;
+	}
+
+	@Override
+	public DiscordBots discordBots() {
+		if (discordBots == null) discordBots = new DiscordBots(this, discord, discordSecond);
+		return discordBots;
 	}
 
 	@Override
@@ -672,6 +685,30 @@ final class FakePlatform implements Platform {
 	public double healthLeft(LivingEntity mob) {
 		FakeEntity entity = (FakeEntity) Proxy.getInvocationHandler(mob);
 		return entity.health / entity.mostHealth;
+	}
+
+	@Override
+	public double size(LivingEntity mob) {
+		return ((FakeEntity) Proxy.getInvocationHandler(mob)).size;
+	}
+
+	@Override
+	public void hide(LivingEntity mob, double height) {
+		Map<String, Object> changes = ((FakeEntity) Proxy.getInvocationHandler(mob)).changes;
+		changes.put("hidden", true);
+		changes.put("height", height);
+	}
+
+	@Override
+	public void unhide(LivingEntity mob) {
+		Map<String, Object> changes = ((FakeEntity) Proxy.getInvocationHandler(mob)).changes;
+		changes.remove("height");
+		if (changes.containsKey("hidden")) changes.put("hidden", false);
+	}
+
+	@Override
+	public ItemStack itemLike(NamespacedKey look, Color color) {
+		return new FakeItem(look.getKey() + (color == null ? "" : " in red"));
 	}
 
 	@Override

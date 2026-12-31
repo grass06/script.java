@@ -121,6 +121,8 @@ final class FakeWorld implements InvocationHandler {
 	static BlockData data(String text) {
 		return proxy(BlockData.class, (proxy, method, args) -> switch (method.getName()) {
 			case "getMaterial" -> Material.getMaterial(text.replaceFirst("minecraft:", "").replaceFirst("\\[.*", "").toUpperCase(Locale.ROOT));
+			// A torch on a wall is another block, and so is a cauldron with water.
+			case "getPlacementMaterial" -> Material.getMaterial(((BlockData) proxy).getMaterial().name().replace("WALL_", "").replace("WATER_", ""));
 			case "clone" -> proxy;
 			case "equals" -> text.equals(String.valueOf(args[0]));
 			case "hashCode" -> text.hashCode();

@@ -178,7 +178,7 @@ class GetCommandTest {
 		website.page("/bell.ogg", "OggS".getBytes());
 		assertEquals("song.mp3 isn't an OGG file, and Minecraft only plays those.", answer("/song.mp3"));
 		assertEquals("broken.png isn't a picture that Java can read. Save it as a PNG file.", answer("/broken.png"));
-		assertEquals("sword.bbmodel is a project of Blockbench. Export it there: File > Export > Export Block/Item Model.", answer("/sword.bbmodel"));
+		assertEquals("sword.bbmodel isn't a project of Blockbench, or it's broken.", answer("/sword.bbmodel"));
 		assertEquals("How should it be called? Use /script get <link> <name>.", answer("/"));
 		assertEquals("Only pictures can be in the folder pictures.", answer("/bell.ogg", "pictures/bell"));
 		for (String wrong : List.of("../bell", "/bell", "a//b", ".bell", "a/.b", "C:bell", "pictures/../../x", "a\\b", "what?", "pack/")) {

@@ -20,6 +20,7 @@ final class ScriptMethods {
 			Map.entry("ArgsCallback", "(sender, args) ->"),
 			Map.entry("ChatCallback", "(player, message) ->"),
 			Map.entry("CommandCallback", "(sender, args) ->"),
+			Map.entry("DiscordCommandCallback", "(use, args) ->"),
 			Map.entry("EventCallback", "event ->"),
 			Map.entry("MenuClickCallback", "(player, click) ->"),
 			Map.entry("PlaceholderCallback", "() ->"),

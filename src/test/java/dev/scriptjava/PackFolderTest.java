@@ -47,7 +47,7 @@ class PackFolderTest {
 	@BeforeEach
 	void setUp() throws IOException {
 		folder = Files.createDirectory(home.resolve("pack"));
-		pack = new PackFolder(folder, logged::add, () -> blocks);
+		pack = new PackFolder(folder, logged::add, () -> blocks, name -> name.getKey().startsWith("entity."));
 	}
 
 	/** @param visible how many columns aren't empty */
@@ -315,7 +315,124 @@ class PackFolderTest {
 
 		write("wood/chair.json", "[]");
 		pack.read();
-		assertTrue(logged.contains("Players can't see the block chair: wood/chair.json isn't a model. In Blockbench it's File > Export > Export Block/Item Model."), logged.toString());
+		assertTrue(logged.contains("Players can't see the block chair: wood/chair.json isn't a model. Put the project of Blockbench itself in the folder, as a .bbmodel file."), logged.toString());
+	}
+
+	private void project(String name, FakeProject project) throws IOException {
+		Files.createDirectories(folder.resolve(name).getParent());
+		Files.write(folder.resolve(name), project.bytes());
+	}
+
+	@Test
+	void projectsOfBlockbenchHaveBones() throws IOException {
+		project("mobs/Robot.bbmodel", FakeProject.robot());
+		// Its pictures have their own place, so one with the same name is fine.
+		picture("mobs/robot.png", 16, 16);
+		assertTrue(pack.read());
+		assertTrue(logged.getLast().startsWith("The resource pack for players is ready: 2 files, "), logged.toString());
+		assertArrayEquals(FakeProject.png(16, 16), files().get(OURS + "textures/item/mobs/robot.bbmodel/0.png"));
+		assertEquals("{\"type\":\"minecraft:model\",\"model\":\"script.java:item/bone/mobs/robot/2\","
+				+ "\"tints\":[{\"type\":\"minecraft:custom_model_data\",\"index\":0,\"default\":-1}]}", json(OURS + "items/bone/mobs/robot/2.json").get("model").toString());
+		JsonObject head = json(OURS + "models/item/bone/mobs/robot/2.json");
+		assertEquals("{\"0\":\"script.java:item/mobs/robot.bbmodel/0\",\"particle\":\"script.java:item/mobs/robot.bbmodel/0\"}", head.get("textures").toString());
+		JsonObject face = head.getAsJsonArray("elements").get(0).getAsJsonObject();
+		assertEquals("[4.0,8.0,4.0] [12.0,16.0,12.0]", face.get("from") + " " + face.get("to"));
+
+		Blueprint robot = pack.blueprint("mobs/Robot.bbmodel");
+		assertEquals("mobs/Robot.bbmodel", robot.file());
+		assertEquals("script.java:bone/mobs/robot/2", robot.bones().get(2).look().toString());
+		assertEquals(List.of(), robot.bones().get(2).cubes(), "only the pack needs them");
+		assertEquals(robot, pack.known("mobs/Robot.bbmodel"));
+		assertEquals(robot, pack.blueprint("mobs\\Robot.bbmodel"));
+	}
+
+	@Test
+	void theirAnimationsPlaySoundsOfTheFolderAndOfTheGame() throws IOException {
+		write("Boom.ogg", "OggS ...");
+		write("mobs/roar.ogg", "OggS ...");
+		project("mobs/robot.bbmodel", FakeProject.robot().animation("roar", "once", 3, FakeProject.sounds(
+				"0 Boom", "0 mobs/roar.ogg", "0 D:\\\\sounds\\\\Boom.ogg", "0 entity.zombie.step", "0 minecraft:entity.zombie.step", "0 mypack:mobs/roar", "0 stomp", "0 stomp.ogg", "0 C:/a.ogg")));
+		pack.read();
+		assertEquals("[script.java:boom, script.java:mobs/roar, script.java:boom, minecraft:entity.zombie.step, minecraft:entity.zombie.step, mypack:mobs/roar]",
+				pack.known("mobs/robot.bbmodel").movement("roar").sounds().stream().map(Blueprint.Moment::sound).toList().toString());
+		assertEquals(List.of("C:/a.ogg", "stomp", "stomp.ogg"), pack.problems().stream().map(problem -> problem.split("\"")[1]).toList());
+	}
+
+	@Test
+	void projectsOfBlockbenchAreItemsToo() throws IOException {
+		project("robot.bbmodel", FakeProject.robot());
+		project("lamp.bbmodel", new FakeProject("java_block").picture(16, 16).cube("a", "4, 0, 4", "12, 10, 12").tree("a"));
+		FakeProject big = new FakeProject("java_block").picture(16, 16).cube("a", "0, 0, 0", "16, 56, 16").tree("a");
+		big.json.add("display", JsonParser.parseString("{\"gui\": {\"scale\": [0.5, 0.5, 0.5]}}"));
+		project("big.bbmodel", big);
+		pack.read();
+		assertEquals("script.java:whole/robot", pack.model("robot.bbmodel", Material.PAPER).toString());
+		assertEquals("{\"type\":\"minecraft:model\",\"model\":\"script.java:item/whole/robot\"}", json(OURS + "items/whole/robot.json").get("model").toString());
+		// 32 pixels high, so it's half as big in a slot.
+		JsonObject robot = json(OURS + "models/item/whole/robot.json");
+		assertEquals("\"minecraft:block/block\"", robot.get("parent").toString());
+		assertEquals("[6.0,0.0,7.0] [10.0,6.0,9.0]", corners(robot));
+		// This one is for the size of a block already.
+		assertEquals("[4.0,0.0,4.0] [12.0,10.0,12.0]", corners(json(OURS + "models/item/whole/lamp.json")));
+		JsonObject tower = json(OURS + "models/item/whole/big.json");
+		assertEquals("[4.0,4.0,4.0] [12.0,32.0,12.0]", corners(tower));
+		assertEquals("{\"gui\":{\"scale\":[0.5,0.5,0.5]}}", tower.get("display").toString());
+		assertFalse(tower.has("parent"));
+	}
+
+	/** Of the first cube. */
+	private static String corners(JsonObject model) {
+		JsonObject cube = model.getAsJsonArray("elements").get(0).getAsJsonObject();
+		return cube.get("from") + " " + cube.get("to");
+	}
+
+	@Test
+	void ownBlocksCanBeProjectsOfBlockbench() throws IOException {
+		project("chair.bbmodel", new FakeProject("free").picture(16, 16).cube("a", "-4, 0, -4", "4, 10, 4").tree("a"));
+		project("tower.bbmodel", new FakeProject("free").picture(16, 16).cube("a", "-4, 0, -4", "4, 40, 4").tree("a"));
+		block("chair", new BlockKinds.Look("chair.bbmodel", null, null, null));
+		block("tower", new BlockKinds.Look("tower.bbmodel", null, null, null));
+		pack.read();
+		JsonObject chair = json(OURS + "models/block/chair.json");
+		assertEquals("[4.0,0.0,4.0] [12.0,10.0,12.0]", corners(chair));
+		assertEquals("\"minecraft:block/block\"", chair.get("parent").toString());
+		assertEquals("\"script.java:item/chair.bbmodel/0\"", chair.getAsJsonObject("textures").get("0").toString());
+		assertEquals(List.of("Players can't see the block tower: tower.bbmodel is too big for a block. It can be 3 blocks wide, and 2 blocks high."
+				+ " Without a block it can have any size: model(place, \"tower.bbmodel\")"), pack.problems());
+	}
+
+	@Test
+	void everythingCanStandInTheWorld() throws IOException {
+		picture("coin.png", 16, 16);
+		write("chair.json", "{\"elements\": []}");
+		pack.read();
+		assertEquals("script.java:flat/coin", pack.blueprint("coin.png").bones().getFirst().look().toString());
+		assertEquals("script.java:model/chair", pack.blueprint("chair.json").bones().getFirst().look().toString());
+		assertEquals("mypack:robot", pack.blueprint("mypack:robot").bones().getFirst().look().toString());
+		assertNull(pack.known("coin.png"));
+		assertEquals("coin.png has no animation \"walk\". It has none at all.", error(() -> pack.blueprint("coin.png").movement("walk")));
+		// A script can be faster than the pack.
+		project("robot.bbmodel", FakeProject.robot());
+		assertNull(pack.known("robot.bbmodel"));
+		Blueprint robot = pack.blueprint("robot.bbmodel");
+		pack.read();
+		assertEquals(robot.version(), pack.known("robot.bbmodel").version());
+	}
+
+	@Test
+	void projectsOfBlockbenchSayWhatIsMissing() throws IOException {
+		project("mesh.bbmodel", FakeProject.robot().element("name: tail, uuid: tail, type: mesh"));
+		FakeProject alone = new FakeProject("free").picture(16, 16).cube("a", "0, 0, 0", "2, 2, 2").tree("a");
+		alone.json.getAsJsonArray("textures").get(0).getAsJsonObject().remove("source");
+		project("mobs/alone.bbmodel", alone);
+		pack.read();
+		assertEquals(List.of("mesh.bbmodel has something that's no cube (tail). The game can only show cubes, so it isn't there.",
+				"mobs/alone.bbmodel needs the picture skin.png, and that isn't there. Put it into the same folder."), pack.problems());
+		assertEquals("mobs/alone.bbmodel needs the picture skin.png, and that isn't there. Put it into the same folder.", error(() -> pack.blueprint("mobs/alone.bbmodel")));
+		picture("mobs/skin.png", 16, 16);
+		pack.read();
+		assertEquals("script.java:bone/mobs/alone/0", pack.blueprint("mobs/alone.bbmodel").bones().getFirst().look().toString());
+		assertTrue(files().containsKey(OURS + "textures/item/mobs/alone.bbmodel/0.png"));
 	}
 
 	/** Then there doesn't have to be a file. */
@@ -411,12 +528,12 @@ class PackFolderTest {
 				"broken.png isn't a picture that Java can read. Save it as a PNG file.",
 				"coin.png has the same name as another file for Minecraft, so it isn't there. Give it another name.",
 				"fake.ogg isn't a real OGG file.",
-				"list.json isn't a model. In Blockbench it's File > Export > Export Block/Item Model.",
-				"other.json isn't a model for items. In Blockbench it's File > Export > Export Block/Item Model.",
-				"sword.bbmodel is a project of Blockbench. Export it there: File > Export > Export Block/Item Model.",
+				"list.json isn't a model. Put the project of Blockbench itself in the folder, as a .bbmodel file.",
+				"other.json isn't a model for items and blocks. Put the project of Blockbench itself in the folder, as a .bbmodel file.",
+				"sword.bbmodel isn't a project of Blockbench, or it's broken.",
 				"The resource pack for players is ready: 1 file, 2 KB."), logged);
 		assertEquals("boom.mp3 isn't an OGG file, and Minecraft only plays those.", error(() -> pack.sound("boom.mp3")));
-		assertEquals("readme.txt isn't something that Minecraft can use. It takes pictures (PNG), sounds (OGG) and models from Blockbench (JSON).",
+		assertEquals("readme.txt isn't something that Minecraft can use. It takes pictures (PNG), sounds (OGG) and 3D models from Blockbench (BBMODEL or JSON).",
 				error(() -> pack.icon("readme.txt", false)));
 	}
 

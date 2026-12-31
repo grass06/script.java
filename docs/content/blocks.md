@@ -1,6 +1,6 @@
 # blocks
 
-Blocks of your own. They have your pictures or a 3D model, can shine, and do something when players click them or all by themselves.
+Blocks of your own. They have your pictures or a 3D model, or they're a chest or a head that's something special. They can shine, and do something when players click them or all by themselves.
 
 ## your own block
 
@@ -151,23 +151,60 @@ It only goes on while a player isn't too far away, like with a furnace. A block 
 
 <!-- search: blockbench model json furniture chair table lamp plant flower statue decoration sit solid walk through collision hitbox transparent -->
 
-Make a model with Blockbench, [like the ones for items](textures.md#3d-models), and save it in the folder `pack`. It's as big as in Blockbench: 16 pixels are one block.
+Make a model with Blockbench, [like the ones for items](textures.md#3d-models), and save the project in the folder `pack`. It's as big as in Blockbench: 16 pixels are one block.
 
 ```java
-ScriptBlock chair = customBlock("chair", "chair.json", "<yellow>Chair");
+ScriptBlock chair = customBlock("chair", "chair.bbmodel", "<yellow>Chair");
 chair.onClick((player, block) -> sit(player, block));
 
 // Players can walk through this one
-customBlock("fern", "fern.json", "<green>Blue fern").like(Material.FERN).solid(false);
+customBlock("fern", "fern.bbmodel", "<green>Blue fern").like(Material.FERN).solid(false);
 ```
 
 The north side in Blockbench is the front, and it looks at the player who places it. [`sit`](players.md#sitting) lets a player sit on it.
+
+Blocks don't play animations. Something that moves is [a model without a block](textures.md#models-that-move).
 
 They aren't like other blocks in everything:
 
 - Players stand on them and bump into them as if they were a whole block, also when the model is smaller or bigger. With `solid(false)` they don't notice it at all.
 - One click breaks them. Explosions and pistons do nothing to them, but an explosion breaks the ones that aren't solid.
 - For the server, there's something like a mob in each of them. A few hundred at one place are no problem, but take normal blocks for big walls.
+
+## special chests and heads
+
+<!-- search: normal vanilla minecraft block without picture texture resource pack hopper furnace barrel spawner skull trash can present gift sell chest fast item -->
+
+A block can also look like always. Give `customBlock` an item instead of a picture, and your script knows which of these blocks are special, also after a restart. Players don't need the resource pack for that.
+
+```java
+// What's in it is gone after a while
+customBlock("trash_can", item(Material.BARREL, "<gray>Trash can")).every(seconds(30), block -> {
+	((Barrel) block.getState()).getInventory().clear();
+});
+
+// Whoever clicks on it first gets the diamonds
+customBlock("present", head("MHF_Present2", "<red>Present")).onClick((player, block) -> {
+	block.setType(Material.AIR);
+	player.give(ItemStack.of(Material.DIAMOND, random(1, 3)));
+});
+
+// Players can take this one along with a pickaxe
+customBlock("zombie_spawner", item(Material.SPAWNER, "<green>Zombie spawner")).onPlace((player, block) -> {
+	CreatureSpawner spawner = (CreatureSpawner) block.getState();
+	spawner.setSpawnedType(EntityType.ZOMBIE);
+	spawner.update();
+});
+```
+
+They work like the block that they are: hoppers take things out of the chest, and what's inside falls out when someone breaks it. You can also use everything else on this page, like `drops`, `light` and `place`. Only the pictures stay the same.
+
+- A chest with `onClick` doesn't open by itself any more. Your code can still do it, with `player.openInventory(((Chest) block.getState()).getInventory())`.
+- They stay where they are, and stay what they are. Pistons don't move them, sand doesn't fall, and copper doesn't get old.
+- Like always, some only fall out with the right tool. By hand, a hopper is just gone.
+- Beds, doors, high plants, shulker boxes and beehives can't be special.
+
+[`scripts/SellChest.java`](scripts.md#sellchestjava) is a whole script with a chest.
 
 ## find and place them
 
@@ -238,13 +275,13 @@ The ground can't be made of blocks with a 3D model, but they can stand on it. Wh
 
 <!-- search: limit how many work mushroom blocks yml backup move server missing purple black sound wood footsteps transparent glass see through old -->
 
-Minecraft can't have new blocks. So for the server, each of yours is a kind of giant mushroom block that nobody can build in the game, and the resource pack gives that kind your picture. One with a 3D model is an invisible block, with something in it that has the model. You don't have to do anything for that, but some things come from it:
+Minecraft can't have new blocks. So for the server, each of yours is a kind of giant mushroom block that nobody can build in the game, and the resource pack gives that kind your picture. One with a 3D model is an invisible block, with something in it that has the model, and [special chests and heads](#special-chests-and-heads) are just what they look like. You don't have to do anything for that, but some things come from it:
 
-- There's room for 82 of them on a server. One with a `front` takes the room of 4, and one with a 3D model takes none.
+- There's room for 82 pictures on a server. A block with a `front` takes the room of 4. Those with a 3D model and special chests take none.
 - `plugins/script.java/blocks.yml` says which kind is which block. It belongs to your worlds, so take it along when you copy them to another server.
 - The pictures can't be see-through, unless the block has a 3D model.
 - Steps on it, and the hits while someone breaks it, always sound like wood. All other sounds come from `like`.
 - Players without the resource pack see mushroom blocks, and purple and black cubes where there's a 3D model.
 - Real mushroom blocks don't change their sides any more when someone places another one next to them. Ones that builders placed before can look like yours now, mostly at the bottom of something big. Break those in creative mode, and place them again.
-- WorldEdit can copy your blocks, but don't turn or mirror them there, because most of them would be other blocks then. It also can't copy the ones with a 3D model, and neither can `/clone`: only something invisible is left of them. [`area.save`](world.md#blocks-in-an-area) takes them along.
+- WorldEdit can copy your blocks, but don't turn or mirror them there, because most of them would be other blocks then. It also can't copy the ones with a 3D model, and neither can `/clone`: only something invisible is left of them. A special chest becomes a normal one there. [`area.save`](world.md#blocks-in-an-area) takes them all along.
 - When its script is gone, a block stays where it is, but it does nothing, and only players in creative mode can break it. When the script is back, everything works again.

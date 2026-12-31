@@ -640,6 +640,8 @@ A player has 20 health, so `damage(3)` takes one and a half hearts from someone 
 
 The word in front is how scripts recognize them. They stay in the world, and they're still runners after a reload or a restart. You can also get one with `/script mob runner`. None of them burn in the sun.
 
+They can also look like something completely different: `.model("golem.bbmodel")` gives them [a 3D model with animations](textures.md#models-that-move).
+
 With `spawnsIn` they appear on their own, in a world or in an [area](#areas). That's by day and by night, and also where no other mobs are:
 
 ```java
@@ -794,6 +796,8 @@ npc(place.clone().add(4, 0, 0), "<red>Guard", Mannequin.class, guard -> {
 	guard.getEquipment().setHelmet(ItemStack.of(Material.IRON_HELMET));
 }).size(1.5);
 ```
+
+With `.model("guard.bbmodel")` they look like [a 3D model from Blockbench](textures.md#models-that-move).
 
 Keep one in a variable to change it later.
 
