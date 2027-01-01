@@ -2,6 +2,8 @@ package dev.scriptjava;
 
 import dev.scriptjava.BlockKinds.Look;
 import dev.scriptjava.PlacedBlocks.Clock;
+import io.papermc.paper.event.block.PlayerShearBlockEvent;
+import io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -12,8 +14,22 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockCookEvent;
+import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
+import org.bukkit.event.block.CauldronLevelChangeEvent;
+import org.bukkit.event.block.MoistureChangeEvent;
+import org.bukkit.event.block.NotePlayEvent;
+import org.bukkit.event.block.SculkBloomEvent;
+import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.block.TNTPrimeEvent;
+import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 
@@ -63,9 +79,46 @@ public final class ScriptBlock {
 
 	/** Null for what it doesn't do. */
 	PlayerTwoThingsCallback<Block, PlayerInteractEvent> click;
+	PlayerTwoThingsCallback<Block, BlockDamageEvent> punched;
 	PlayerTwoThingsCallback<Block, BlockPlaceEvent> placed;
 	PlayerTwoThingsCallback<Block, BlockBreakEvent> broken;
 	PlayerThingCallback<Block> step;
+	/** For TNT. Runs before it goes off. */
+	TwoThingsCallback<Block, TNTPrimeEvent> primed;
+	/** Runs when an explosion destroys it. */
+	ThingCallback<Block> exploded;
+	/** Runs when a projectile hits it. */
+	TwoThingsCallback<Block, Projectile> hit;
+	/** Runs when redstone turns it on or off. */
+	TwoThingsCallback<Block, BlockRedstoneEvent> powered;
+	/** Runs when a note block plays. */
+	TwoThingsCallback<Block, NotePlayEvent> played;
+	/** Runs when a dispenser or dropper fires. */
+	TwoThingsCallback<Block, BlockDispenseEvent> dispensed;
+	/** Runs when a player uses bone meal on it. */
+	PlayerTwoThingsCallback<Block, BlockFertilizeEvent> fed;
+	/** Runs when a player shears it. */
+	PlayerTwoThingsCallback<Block, PlayerShearBlockEvent> sheared;
+	/** Runs when it finishes cooking something, like a furnace or a campfire. */
+	TwoThingsCallback<Block, BlockCookEvent> cooked;
+	/** Runs when a bell is rung. */
+	TwoThingsCallback<Block, BellRingEvent> rung;
+	/** Runs when a player writes on it. */
+	PlayerTwoThingsCallback<Block, SignChangeEvent> wrote;
+	/** Runs when it finishes brewing, for a block made from a brewing stand. */
+	TwoThingsCallback<Block, BrewEvent> brewed;
+	/** Runs when its moisture changes, like farmland drying out. */
+	TwoThingsCallback<Block, MoistureChangeEvent> moistened;
+	/** Runs when a cauldron fills or empties. */
+	TwoThingsCallback<Block, CauldronLevelChangeEvent> cauldronChanged;
+	/** Runs when a player puts a plant in a flower pot or takes one out. */
+	PlayerTwoThingsCallback<Block, PlayerFlowerPotManipulateEvent> potted;
+	/** Runs when a sculk catalyst blooms. */
+	TwoThingsCallback<Block, SculkBloomEvent> bloomed;
+	/** Nobody can break it. */
+	boolean unbreakable;
+	/** No explosion can destroy it. */
+	boolean blastproof;
 
 	/** @param title null to make one from the name */
 	ScriptBlock(ScriptRuntime script, String name, String picture, String title, String... lore) {
@@ -201,6 +254,21 @@ public final class ScriptBlock {
 	}
 
 	/**
+	 * Nobody can break it, like bedrock: {@code customBlock("spawn_stone", item(Material.STONE)).unbreakable()}. Explosions and pistons
+	 * still can, unless you also say {@link #blastproof()}. To react to someone trying instead of just stopping them, use {@link #onBreak}.
+	 */
+	public ScriptBlock unbreakable() {
+		unbreakable = true;
+		return this;
+	}
+
+	/** No explosion can destroy it, however big: {@code customBlock("vault", item(Material.IRON_BLOCK)).blastproof()}. */
+	public ScriptBlock blastproof() {
+		blastproof = true;
+		return this;
+	}
+
+	/**
 	 * What falls out when someone breaks it: {@code drops(ItemStack.of(Material.DIAMOND, 2))}. Without anything in there, that's
 	 * nothing. When you don't say it, it's the block itself, and that's also what someone with Silk Touch gets.
 	 */
@@ -259,6 +327,17 @@ public final class ScriptBlock {
 		return this;
 	}
 
+	/** Runs when a player hits it with a left click, before it breaks: {@code (player, block) -> ...}. */
+	public ScriptBlock onPunch(PlayerThingCallback<Block> code) {
+		return onPunch((player, block, _) -> code.run(player, block));
+	}
+
+	/** Like the other one. With {@code event.setCancelled(true)} the hit does nothing. */
+	public ScriptBlock onPunch(PlayerTwoThingsCallback<Block, BlockDamageEvent> code) {
+		punched = code;
+		return this;
+	}
+
 	/** Runs when a player places it: {@code (player, block) -> vars(block).set("owner", player.getName())}. */
 	public ScriptBlock onPlace(PlayerThingCallback<Block> code) {
 		return onPlace((player, block, _) -> code.run(player, block));
@@ -281,6 +360,35 @@ public final class ScriptBlock {
 		return this;
 	}
 
+	/**
+	 * Runs when something is about to light this TNT: a player with flint and steel, fire, redstone, an explosion or a dispenser.
+	 * The block is still there, so you can do your own thing with it. Only a block made from {@code item(Material.TNT, ...)} has this.
+	 */
+	public ScriptBlock onPrime(ThingCallback<Block> code) {
+		return onPrime((block, _) -> code.run(block));
+	}
+
+	/**
+	 * Like the other one, for code that wants to know more: {@code (block, event) -> ... event.getCause() ...}. With
+	 * {@code event.setCancelled(true)} it doesn't go off and stays as it is.
+	 */
+	public ScriptBlock onPrime(TwoThingsCallback<Block, TNTPrimeEvent> code) {
+		if (normal != Material.TNT) {
+			throw new IllegalStateException("The block '" + name + "' isn't TNT, so nothing primes it. Only customBlock(\"" + name + "\", item(Material.TNT, ...)) can have onPrime.");
+		}
+		primed = code;
+		return this;
+	}
+
+	/**
+	 * Runs when an explosion destroys it, like a TNT or a creeper: {@code block -> block.getWorld().createExplosion(block.getLocation(), 6)}.
+	 * The block is still there while the code runs. To keep it from breaking at all, make it tough with {@code like(Material.OBSIDIAN)}.
+	 */
+	public ScriptBlock onExplode(ThingCallback<Block> code) {
+		exploded = code;
+		return this;
+	}
+
 	/** Runs every time a player steps or lands on it: {@code player -> player.setVelocity(new Vector(0, 1.5, 0))}. */
 	public ScriptBlock onStep(PlayerCallback code) {
 		return onStep((player, _) -> code.run(player));
@@ -290,6 +398,163 @@ public final class ScriptBlock {
 	public ScriptBlock onStep(PlayerThingCallback<Block> code) {
 		step = code;
 		script.platform().blocks().listenToSteps();
+		return this;
+	}
+
+	/** Runs when an arrow or other projectile hits it: {@code block -> block.getWorld().createExplosion(block.getLocation(), 2)}. */
+	public ScriptBlock onHit(ThingCallback<Block> code) {
+		return onHit((block, _) -> code.run(block));
+	}
+
+	/** Like the other one, for code that wants to know the projectile: {@code (block, arrow) -> arrow.remove()}. */
+	public ScriptBlock onHit(TwoThingsCallback<Block, Projectile> code) {
+		hit = code;
+		return this;
+	}
+
+	/**
+	 * Runs when redstone turns it on or off. This works for a block that reacts to redstone by itself, like a lamp, a door or a rail:
+	 * {@code block -> ...}.
+	 */
+	public ScriptBlock onPower(ThingCallback<Block> code) {
+		return onPower((block, _) -> code.run(block));
+	}
+
+	/** Like the other one, for code that wants to know how much power: {@code (block, event) -> ... event.getNewCurrent() ...}. */
+	public ScriptBlock onPower(TwoThingsCallback<Block, BlockRedstoneEvent> code) {
+		powered = code;
+		return this;
+	}
+
+	/** Runs when it plays, for a block made from {@code item(Material.NOTE_BLOCK, ...)}: {@code block -> ...}. */
+	public ScriptBlock onNote(ThingCallback<Block> code) {
+		return onNote((block, _) -> code.run(block));
+	}
+
+	/** Like the other one, for code that wants to know the sound: {@code (block, event) -> ... event.getInstrument() ...}. */
+	public ScriptBlock onNote(TwoThingsCallback<Block, NotePlayEvent> code) {
+		played = code;
+		return this;
+	}
+
+	/** Runs when it fires, for a block made from {@code item(Material.DISPENSER, ...)} or a dropper: {@code block -> ...}. */
+	public ScriptBlock onDispense(ThingCallback<Block> code) {
+		return onDispense((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. With {@code event.setCancelled(true)} nothing comes out, and {@code event.setItem(...)} changes what does. */
+	public ScriptBlock onDispense(TwoThingsCallback<Block, BlockDispenseEvent> code) {
+		dispensed = code;
+		return this;
+	}
+
+	/** Runs when a player uses bone meal on it: {@code (player, block) -> ...}. */
+	public ScriptBlock onFertilize(PlayerThingCallback<Block> code) {
+		return onFertilize((player, block, _) -> code.run(player, block));
+	}
+
+	/** Like the other one. With {@code event.setCancelled(true)} the bone meal does nothing. */
+	public ScriptBlock onFertilize(PlayerTwoThingsCallback<Block, BlockFertilizeEvent> code) {
+		fed = code;
+		return this;
+	}
+
+	/** Runs when a player shears it, like a pumpkin or a beehive: {@code (player, block) -> ...}. */
+	public ScriptBlock onShear(PlayerThingCallback<Block> code) {
+		return onShear((player, block, _) -> code.run(player, block));
+	}
+
+	/** Like the other one. With {@code event.setCancelled(true)} the shearing does nothing. */
+	public ScriptBlock onShear(PlayerTwoThingsCallback<Block, PlayerShearBlockEvent> code) {
+		sheared = code;
+		return this;
+	}
+
+	/** Runs when it finishes cooking something, for a block made from a furnace, smoker, blast furnace or campfire: {@code block -> ...}. */
+	public ScriptBlock onCook(ThingCallback<Block> code) {
+		return onCook((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. The event tells you what came out with {@code event.getResult()}, and {@code event.setResult(...)} changes it. */
+	public ScriptBlock onCook(TwoThingsCallback<Block, BlockCookEvent> code) {
+		cooked = code;
+		return this;
+	}
+
+	/** Runs when a bell is rung, for a block made from {@code item(Material.BELL, ...)}: {@code block -> ...}. */
+	public ScriptBlock onRing(ThingCallback<Block> code) {
+		return onRing((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. {@code event.getEntity()} is who rang it, or null when redstone did. */
+	public ScriptBlock onRing(TwoThingsCallback<Block, BellRingEvent> code) {
+		rung = code;
+		return this;
+	}
+
+	/** Runs when a player writes on it, for a block made from a sign: {@code (player, block) -> ...}. */
+	public ScriptBlock onSign(PlayerThingCallback<Block> code) {
+		return onSign((player, block, _) -> code.run(player, block));
+	}
+
+	/** Like the other one. {@code event.line(0)} is the first line, and {@code event.line(0, ...)} changes it. */
+	public ScriptBlock onSign(PlayerTwoThingsCallback<Block, SignChangeEvent> code) {
+		wrote = code;
+		return this;
+	}
+
+	/** Runs when it finishes brewing, for a block made from {@code item(Material.BREWING_STAND, ...)}: {@code block -> ...}. */
+	public ScriptBlock onBrew(ThingCallback<Block> code) {
+		return onBrew((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. {@code event.getResults()} is what came out, one potion per bottle. */
+	public ScriptBlock onBrew(TwoThingsCallback<Block, BrewEvent> code) {
+		brewed = code;
+		return this;
+	}
+
+	/** Runs when its moisture changes, for farmland drying out or getting wet: {@code block -> ...}. */
+	public ScriptBlock onMoisture(ThingCallback<Block> code) {
+		return onMoisture((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. With {@code event.setCancelled(true)} the moisture stays as it is. */
+	public ScriptBlock onMoisture(TwoThingsCallback<Block, MoistureChangeEvent> code) {
+		moistened = code;
+		return this;
+	}
+
+	/** Runs when a cauldron fills or empties, for a block made from a cauldron: {@code block -> ...}. */
+	public ScriptBlock onCauldron(ThingCallback<Block> code) {
+		return onCauldron((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. {@code event.getReason()} says what changed it, and {@code event.setCancelled(true)} stops it. */
+	public ScriptBlock onCauldron(TwoThingsCallback<Block, CauldronLevelChangeEvent> code) {
+		cauldronChanged = code;
+		return this;
+	}
+
+	/** Runs when a player puts a plant in a flower pot or takes one out: {@code (player, block) -> ...}. */
+	public ScriptBlock onPot(PlayerThingCallback<Block> code) {
+		return onPot((player, block, _) -> code.run(player, block));
+	}
+
+	/** Like the other one. {@code event.isPlacing()} is true when they put one in, and {@code event.setCancelled(true)} stops it. */
+	public ScriptBlock onPot(PlayerTwoThingsCallback<Block, PlayerFlowerPotManipulateEvent> code) {
+		potted = code;
+		return this;
+	}
+
+	/** Runs when a sculk catalyst blooms, for a block made from {@code item(Material.SCULK_CATALYST, ...)}: {@code block -> ...}. */
+	public ScriptBlock onBloom(ThingCallback<Block> code) {
+		return onBloom((block, _) -> code.run(block));
+	}
+
+	/** Like the other one. {@code event.getCharge()} is how much experience the bloom spreads. */
+	public ScriptBlock onBloom(TwoThingsCallback<Block, SculkBloomEvent> code) {
+		bloomed = code;
 		return this;
 	}
 

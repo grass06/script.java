@@ -1964,6 +1964,106 @@ public class SellChest extends Script {
 }
 ```
 
+## Dynamite.java
+
+<!-- search: dynamite tnt custom explosive bomb bigger boom explosion onprime prime fuse blast mining charge -->
+
+A [special TNT](blocks.md#special-chests-and-heads) that makes a much bigger boom. Light it like normal TNT, with flint and steel, redstone or fire. You craft it from a TNT with gunpowder all around.
+
+```java
+public class Dynamite extends Script {
+	private final int power = setting("power", 8, "How big the explosion is. Normal TNT is 4.");
+
+	@Override
+	public void load() {
+		ScriptBlock dynamite = customBlock("dynamite", item(Material.TNT, "<red>Dynamite", "<gray>A much bigger boom"))
+				.onPrime((block, event) -> {
+					// Don't let the normal, smaller one go off
+					event.setCancelled(true);
+					Location middle = block.getLocation().toCenterLocation();
+					block.setType(Material.AIR);
+					block.getWorld().createExplosion(middle, power);
+				});
+
+		recipe(dynamite.item(), "PPP", "PTP", "PPP")
+				.with('P', Material.GUNPOWDER)
+				.with('T', Material.TNT);
+	}
+}
+```
+
+## Treasure.java
+
+<!-- search: treasure loot diamond reward explosion blow up onexplode blast tnt chest gold crate open mining -->
+
+A block that only an explosion opens. Mine it and you just get the block back, but blow it up — with TNT, for example — and diamonds fall out.
+
+```java
+public class Treasure extends Script {
+	private final int diamonds = setting("diamonds", 5, "How many diamonds are inside each one.");
+
+	@Override
+	public void load() {
+		ScriptBlock treasure = customBlock("treasure", item(Material.GOLD_BLOCK, "<gold>Treasure", "<gray>Blow it up to open it!"))
+				.onExplode(block -> block.getWorld().dropItem(block.getLocation().toCenterLocation(), ItemStack.of(Material.DIAMOND, diamonds)));
+
+		playerCommand("treasure", (player, args) -> player.give(treasure.item(4)));
+	}
+}
+```
+
+## Doorbell.java
+
+<!-- search: doorbell bell ring onring chime alert door knock visitor lightning -->
+
+A [special bell](blocks.md#special-chests-and-heads) that calls down a harmless flash of lightning and tells whoever rings it. Get one with `/doorbell`.
+
+```java
+public class Doorbell extends Script {
+	@Override
+	public void load() {
+		ScriptBlock bell = customBlock("doorbell", item(Material.BELL, "<gold>Doorbell", "<gray>Ring for a grand entrance"))
+				.onRing((block, event) -> {
+					block.getWorld().strikeLightningEffect(block.getLocation());
+					if (event.getEntity() instanceof Player ringer) send(ringer, "<gold>Ding dong!");
+				});
+
+		playerCommand("doorbell", (player, args) -> player.give(bell.item()));
+	}
+}
+```
+
+## HomeSign.java
+
+<!-- search: home sign teleport onsign onclick warp spawn return travel waypoint marker back -->
+
+A [special sign](blocks.md#special-chests-and-heads) that remembers where you are when you write on it, and teleports you back when you right-click it. Get one with `/homesign`.
+
+```java
+public class HomeSign extends Script {
+	private final Map<Block, Location> homes = new HashMap<>();
+
+	@Override
+	public void load() {
+		ScriptBlock sign = customBlock("home_sign", item(Material.OAK_SIGN, "<gold>Home sign", "<gray>Write on it here, right-click to come back"))
+				.onSign((player, block) -> {
+					homes.put(block, player.getLocation());
+					send(player, "<green>Saved this spot. Right-click the sign to come back.");
+				})
+				.onClick((player, block) -> {
+					Location home = homes.get(block);
+					if (home == null) send(player, "<yellow>Write on this sign first to set its spot.");
+					else {
+						player.teleport(home);
+						send(player, "<gold>Whoosh! Back home.");
+					}
+				});
+
+		playerCommand("homesign", (player, args) -> player.give(sign.item()));
+	}
+}
+```
+
 ## Boss.java
 
 <!-- search: boss giant zombie fight daily event damage top prizes loot jump attack slam minions world boss -->

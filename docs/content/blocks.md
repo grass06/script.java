@@ -200,9 +200,145 @@ customBlock("zombie_spawner", item(Material.SPAWNER, "<green>Zombie spawner")).o
 They work like the block that they are: hoppers take things out of the chest, and what's inside falls out when someone breaks it. You can also use everything else on this page, like `drops`, `light` and `place`. Only the pictures stay the same.
 
 - A chest with `onClick` doesn't open by itself any more. Your code can still do it, with `player.openInventory(((Chest) block.getState()).getInventory())`.
-- They stay where they are, and stay what they are. Pistons don't move them, sand doesn't fall, and copper doesn't get old.
+- They stay where they are, and stay what they are. Pistons don't move them, sand doesn't fall, copper doesn't get old, fire doesn't burn them away, leaves don't rot off, and a sponge doesn't get wet.
 - Like always, some only fall out with the right tool. By hand, a hopper is just gone.
 - Beds, doors, high plants, shulker boxes and beehives can't be special.
+
+A TNT can be special too. With `onPrime` your script hears right when something lights it, and the block is still there then, so you can do your own thing:
+
+```java
+// A much bigger boom
+customBlock("mega_tnt", item(Material.TNT, "<red>Mega TNT")).onPrime((block, event) -> {
+	event.setCancelled(true);
+	block.setType(Material.AIR);
+	block.getWorld().createExplosion(block.getLocation().toCenterLocation(), 8);
+});
+```
+
+With `onExplode` a block does something when a TNT or a creeper blows it up. It works for any of your blocks, not only normal ones:
+
+```java
+// Hidden gold that only an explosion reveals
+customBlock("gold_rock", item(Material.STONE, "<gray>Gold rock")).onExplode(block -> {
+	block.getWorld().dropItem(block.getLocation().toCenterLocation(), ItemStack.of(Material.GOLD_INGOT, 3));
+});
+```
+
+With `onHit` a block reacts when an arrow or another projectile hits it, good for targets and traps:
+
+```java
+// A target that blows up when you shoot it
+customBlock("boom_target", item(Material.TARGET, "<gold>Boom target"))
+		.onHit(block -> block.getWorld().createExplosion(block.getLocation().toCenterLocation(), 3));
+```
+
+With `onPower` a block hears when redstone turns it on or off. That works for blocks that react to redstone by themselves, like lamps, doors and rails:
+
+```java
+// Drops a diamond each time redstone powers it
+customBlock("payout", item(Material.REDSTONE_LAMP, "<gold>Payout")).onPower((block, event) -> {
+	if (event.getNewCurrent() > 0) block.getWorld().dropItem(block.getLocation().toCenterLocation(), ItemStack.of(Material.DIAMOND));
+});
+```
+
+`unbreakable` means nobody can break it, like bedrock, and `blastproof` means no explosion ever destroys it. Both together make a block for spawn or a safe room:
+
+```java
+customBlock("spawn_block", item(Material.POLISHED_DEEPSLATE, "<aqua>Spawn block")).unbreakable().blastproof();
+```
+
+`onPunch` is like `onClick`, but for a left click instead of a right click:
+
+```java
+// Punch this block to get a hint
+customBlock("hint_block", item(Material.BOOKSHELF, "<gold>Hint")).onPunch((player, block) -> send(player, "<yellow>You found a secret!"));
+```
+
+With `onNote` a note block tells you each time it plays a note. The event says which instrument it was:
+
+```java
+// A thunder drum: a harmless flash of lightning each time it plays
+customBlock("thunder_drum", item(Material.NOTE_BLOCK, "<gold>Thunder drum"))
+		.onNote(block -> block.getWorld().strikeLightningEffect(block.getLocation()));
+```
+
+With `onDispense` a dispenser does its own thing when it fires. `event.setCancelled(true)` stops the normal shooting, so your block can do something else instead:
+
+```java
+// A zapper: instead of dropping the item, it strikes lightning where it faces
+customBlock("zapper", item(Material.DISPENSER, "<gold>Zapper")).onDispense((block, event) -> {
+	event.setCancelled(true);
+	block.getWorld().strikeLightning(block.getLocation().add(event.getVelocity().multiply(5)));
+});
+```
+
+`onFertilize` runs when a player uses bone meal on your block, so you can give a reward or grow something of your own:
+
+```java
+// Bone meal this soil for a surprise
+customBlock("magic_soil", item(Material.FARMLAND, "<green>Magic soil"))
+		.onFertilize((player, block) -> send(player, "<green>The soil blooms!"));
+```
+
+`onShear` runs when a player shears your block (a pumpkin):
+
+```java
+// Shear this pumpkin for a hint
+customBlock("magic_pumpkin", item(Material.PUMPKIN, "<gold>Magic pumpkin"))
+		.onShear((player, block) -> send(player, "<yellow>Snip! Something fell out."));
+```
+
+`onCook` runs when a furnace, smoker, blast furnace or campfire finishes cooking, and `onRing` when a bell is rung:
+
+```java
+// This furnace flashes when it finishes smelting
+customBlock("magic_furnace", item(Material.FURNACE, "<gold>Magic furnace"))
+		.onCook(block -> block.getWorld().strikeLightningEffect(block.getLocation()));
+
+// Ring this bell to call down a storm
+customBlock("storm_bell", item(Material.BELL, "<aqua>Storm bell"))
+		.onRing(block -> block.getWorld().strikeLightning(block.getLocation()));
+```
+
+`onSign` runs when a player writes on a sign, so you can make warp signs, shop signs or anything that reads what they typed with `event.line(0)`:
+
+```java
+// Write on this sign to set it up
+customBlock("warp_sign", item(Material.OAK_SIGN, "<gold>Warp sign"))
+		.onSign((player, block) -> send(player, "<green>Your warp sign is ready!"));
+```
+
+`onBrew` runs when a brewing stand finishes, like `onCook` for a furnace:
+
+```java
+// This brewing stand sparkles when a batch is done
+customBlock("magic_stand", item(Material.BREWING_STAND, "<light_purple>Magic stand"))
+		.onBrew(block -> block.getWorld().strikeLightningEffect(block.getLocation()));
+```
+
+`onMoisture` runs when farmland dries out or gets wet, and `onCauldron` when a cauldron fills or empties:
+
+```java
+// This farmland never dries out
+customBlock("wet_farm", item(Material.FARMLAND, "<green>Wet farmland"))
+		.onMoisture((block, event) -> event.setCancelled(true));
+
+// This cauldron flashes whenever its level changes
+customBlock("magic_cauldron", item(Material.CAULDRON, "<aqua>Magic cauldron"))
+		.onCauldron(block -> block.getWorld().strikeLightningEffect(block.getLocation()));
+```
+
+`onPot` runs when a player puts a plant in a flower pot or takes one out, and `onBloom` when a sculk catalyst blooms:
+
+```java
+// Plant something in this pot and it thanks you
+customBlock("magic_pot", item(Material.FLOWER_POT, "<green>Magic pot"))
+		.onPot((player, block) -> send(player, "<green>A fine choice!"));
+
+// This sculk catalyst sparkles when it blooms
+customBlock("magic_sculk", item(Material.SCULK_CATALYST, "<dark_aqua>Magic sculk"))
+		.onBloom(block -> block.getWorld().strikeLightningEffect(block.getLocation()));
+```
 
 [`scripts/SellChest.java`](scripts.md#sellchestjava) is a whole script with a chest.
 

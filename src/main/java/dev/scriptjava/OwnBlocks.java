@@ -6,6 +6,8 @@ import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import dev.scriptjava.BlockKinds.Known;
 import dev.scriptjava.ModelBlocks.Model;
 import io.papermc.paper.event.block.BlockBreakBlockEvent;
+import io.papermc.paper.event.block.PlayerShearBlockEvent;
+import io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent;
 import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import java.util.Collection;
 import java.util.HashMap;
@@ -36,9 +38,14 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFormEvent;
@@ -49,11 +56,22 @@ import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.CauldronLevelChangeEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.block.MoistureChangeEvent;
+import org.bukkit.event.block.NotePlayEvent;
+import org.bukkit.event.block.SculkBloomEvent;
+import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
+import org.bukkit.event.block.TNTPrimeEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -467,6 +485,18 @@ final class OwnBlocks {
 		listen(BlockFadeEvent.class, EventPriority.HIGH, event -> {
 			if (models.isLost(event.getBlock(), event.getNewState().getBlockData())) event.setCancelled(true);
 		});
+		// A special sponge doesn't soak up water, because then it would be a wet sponge, which is another block.
+		listen(SpongeAbsorbEvent.class, EventPriority.HIGH, event -> {
+			if (models.at(event.getBlock()) != null) event.setCancelled(true);
+		});
+		// Fire doesn't burn a special block away, so it stays what it is, like copper that doesn't get old.
+		listen(BlockBurnEvent.class, EventPriority.HIGH, event -> {
+			if (models.at(event.getBlock()) != null) event.setCancelled(true);
+		});
+		// A special one made of leaves doesn't rot away when no log is near it.
+		listen(LeavesDecayEvent.class, EventPriority.HIGH, event -> {
+			if (models.at(event.getBlock()) != null) event.setCancelled(true);
+		});
 		listen(AnvilDamagedEvent.class, EventPriority.HIGH, event -> {
 			Location place = event.getInventory().getLocation();
 			if (place != null && models.at(place.getBlock()) != null) event.setCancelled(true);
@@ -488,6 +518,8 @@ final class OwnBlocks {
 			if (event.getCause() == IgniteCause.LAVA && !canBurn(event.getBlock())) event.setCancelled(true);
 		});
 		listen(BlockDamageEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = at(event.getBlock());
+			if (block != null && block.punched != null) block.run(() -> block.punched.run(event.getPlayer(), event.getBlock(), event));
 			// Nobody can dig a barrier, and everyone breaks structure void at once.
 			ScriptBlock model = ModelBlocks.isInvisible(event.getBlock().getType()) ? at(event.getBlock()) : null;
 			if (model == null) return;
@@ -497,6 +529,64 @@ final class OwnBlocks {
 		listen(BlockBreakEvent.class, EventPriority.LOWEST, this::startBreaking);
 		listen(BlockBreakEvent.class, EventPriority.HIGH, this::breaking);
 		listen(BlockBreakEvent.class, EventPriority.MONITOR, this::broken);
+		listen(TNTPrimeEvent.class, EventPriority.HIGH, this::primed);
+		listen(ProjectileHitEvent.class, EventPriority.HIGH, event -> {
+			Block there = event.getHitBlock();
+			ScriptBlock block = there == null || event.isCancelled() ? null : at(there);
+			if (block != null && block.hit != null) block.run(() -> block.hit.run(there, event.getEntity()));
+		});
+		listen(BlockRedstoneEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = at(event.getBlock());
+			if (block != null && block.powered != null) block.run(() -> block.powered.run(event.getBlock(), event));
+		});
+		listen(NotePlayEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.played != null) block.run(() -> block.played.run(event.getBlock(), event));
+		});
+		listen(BlockDispenseEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.dispensed != null) block.run(() -> block.dispensed.run(event.getBlock(), event));
+		});
+		listen(BlockFertilizeEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() || event.getPlayer() == null ? null : at(event.getBlock());
+			if (block != null && block.fed != null) block.run(() -> block.fed.run(event.getPlayer(), event.getBlock(), event));
+		});
+		listen(PlayerShearBlockEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.sheared != null) block.run(() -> block.sheared.run(event.getPlayer(), event.getBlock(), event));
+		});
+		listen(BlockCookEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.cooked != null) block.run(() -> block.cooked.run(event.getBlock(), event));
+		});
+		listen(BellRingEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.rung != null) block.run(() -> block.rung.run(event.getBlock(), event));
+		});
+		listen(SignChangeEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.wrote != null) block.run(() -> block.wrote.run(event.getPlayer(), event.getBlock(), event));
+		});
+		listen(BrewEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.brewed != null) block.run(() -> block.brewed.run(event.getBlock(), event));
+		});
+		listen(MoistureChangeEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.moistened != null) block.run(() -> block.moistened.run(event.getBlock(), event));
+		});
+		listen(CauldronLevelChangeEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.cauldronChanged != null) block.run(() -> block.cauldronChanged.run(event.getBlock(), event));
+		});
+		listen(PlayerFlowerPotManipulateEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getFlowerpot());
+			if (block != null && block.potted != null) block.run(() -> block.potted.run(event.getPlayer(), event.getFlowerpot(), event));
+		});
+		listen(SculkBloomEvent.class, EventPriority.HIGH, event -> {
+			ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+			if (block != null && block.bloomed != null) block.run(() -> block.bloomed.run(event.getBlock(), event));
+		});
 		// Early, because some scripts and plugins put everything right into the inventory then.
 		listen(BlockDropItemEvent.class, EventPriority.LOWEST, event -> {
 			if (loot != null && loot.block.equals(event.getBlock())) game.changeDrops(event, loot.items);
@@ -691,7 +781,18 @@ final class OwnBlocks {
 
 	private void breaking(BlockBreakEvent event) {
 		ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
-		if (block != null && block.broken != null) block.run(() -> block.broken.run(event.getPlayer(), event.getBlock(), event));
+		if (block == null) return;
+		if (block.unbreakable) {
+			event.setCancelled(true);
+			return;
+		}
+		if (block.broken != null) block.run(() -> block.broken.run(event.getPlayer(), event.getBlock(), event));
+	}
+
+	/** A special TNT is about to go off. The block is still there, so the script can do its own thing. */
+	private void primed(TNTPrimeEvent event) {
+		ScriptBlock block = event.isCancelled() ? null : at(event.getBlock());
+		if (block != null && block.primed != null) block.run(() -> block.primed.run(event.getBlock(), event));
 	}
 
 	/** What falls out only comes with the next event. When there's none, another plugin just wanted to know whether someone can break it. */
@@ -753,6 +854,7 @@ final class OwnBlocks {
 		for (Block block : own) {
 			if (!blast.breaks(block)) continue;
 			ScriptBlock is = at(block);
+			if (is != null && is.exploded != null) is.run(() -> is.exploded.run(block));
 			block.setType(Material.AIR);
 			placed.check(block);
 			models.check(block);
@@ -768,8 +870,8 @@ final class OwnBlocks {
 		Known known = knownAt(block);
 		if (known == null) return Blast.Cost.of(server, server);
 		ScriptBlock own = running(known);
-		// One without its script waits for it, and one with a 3D model is as hard as the server thinks.
-		return Blast.Cost.of(server, own == null ? Float.MAX_VALUE : ModelBlocks.isInvisible(type) ? server : game.blastResistance(own.like));
+		// One without its script waits for it, a blastproof one never breaks, and one with a 3D model is as hard as the server thinks.
+		return Blast.Cost.of(server, own == null || own.blastproof ? Float.MAX_VALUE : ModelBlocks.isInvisible(type) ? server : game.blastResistance(own.like));
 	}
 
 	/** Whether it's an own block, but its script isn't there. */

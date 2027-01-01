@@ -12,6 +12,8 @@ import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import dev.scriptjava.internal.ScriptClassLoader;
 import io.papermc.paper.event.block.BlockBreakBlockEvent;
+import io.papermc.paper.event.block.PlayerShearBlockEvent;
+import io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,30 +25,54 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
+import net.kyori.adventure.text.Component;
 import org.bukkit.ExplosionResult;
 import org.bukkit.GameMode;
+import org.bukkit.Instrument;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Note;
 import org.bukkit.TreeType;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.sign.Side;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BellRingEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockCookEvent;
+import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.CauldronLevelChangeEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.block.MoistureChangeEvent;
+import org.bukkit.event.block.NotePlayEvent;
+import org.bukkit.event.block.SculkBloomEvent;
+import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
+import org.bukkit.event.block.TNTPrimeEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
@@ -57,6 +83,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BlockVector;
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -242,6 +269,239 @@ class SpecialBlockTest extends RunningScriptTest {
 		hopper.like(Material.OBSIDIAN).place(place);
 		assertEquals(List.of(), explode());
 		assertTrue(hopper.is(place));
+	}
+
+	/** A script can do its own thing when an explosion destroys one of its blocks. */
+	@Test
+	void itCanReactWhenAnExplosionDestroysIt() throws Throwable {
+		startWithHopper();
+		hopper.onExplode(block -> heard.add("boom at " + block));
+		hopper.place(place);
+		// A normal hopper in the same blast is just a normal block.
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.HOPPER);
+		List<Block> hit = new ArrayList<>(List.of(place, normal));
+		platform.fire(new EntityExplodeEvent(player, world.at(1.5, 64.5, 3.5), hit, 1, ExplosionResult.DESTROY));
+		assertSame(Material.AIR, place.getType());
+		assertEquals(List.of("boom at 1 64 1"), heard);
+	}
+
+	/** A script can react when an arrow or other projectile hits one of its blocks. */
+	@Test
+	void itCanReactWhenAProjectileHitsIt() throws Throwable {
+		startWithHopper();
+		hopper.onHit((block, arrow) -> heard.add("hit " + block));
+		hopper.place(place);
+		// A normal hopper in the same spot is just a normal block.
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.HOPPER);
+		Projectile arrow = (Projectile) new FakeEntity(Arrow.class, world.at(1.5, 65, 1.5)).entity();
+		for (Block block : List.of(place, normal)) platform.fire(new ProjectileHitEvent(arrow, null, block, BlockFace.UP));
+		assertEquals(List.of("hit 1 64 1"), heard);
+	}
+
+	/** Redstone turns a special lamp or door on and off. */
+	@Test
+	void itCanReactToRedstone() throws Throwable {
+		startWithHopper();
+		hopper.onPower((block, event) -> heard.add(block + " " + event.getOldCurrent() + "->" + event.getNewCurrent()));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.HOPPER);
+		for (Block block : List.of(place, normal)) platform.fire(new BlockRedstoneEvent(block, 0, 15));
+		assertEquals(List.of("1 64 1 0->15"), heard);
+	}
+
+	/** Nobody can break it, like bedrock. */
+	@Test
+	void anUnbreakableOneCantBeBroken() throws Throwable {
+		startWithHopper();
+		hopper.unbreakable();
+		hopper.place(place);
+		BlockBreakEvent event = new BlockBreakEvent(place, player);
+		platform.fire(event);
+		assertTrue(event.isCancelled());
+		assertTrue(hopper.is(place));
+	}
+
+	/** However big the explosion, it stays. */
+	@Test
+	void aBlastproofOneSurvivesAnyExplosion() throws Throwable {
+		startWithHopper();
+		hopper.blastproof();
+		placeAt(place);
+		assertEquals(List.of(), explode());
+		assertTrue(hopper.is(place));
+	}
+
+	/** A script can react when a player hits one of its blocks with a left click. */
+	@Test
+	void itCanReactWhenPunched() throws Throwable {
+		startWithHopper();
+		hopper.onPunch((who, block) -> heard.add(who.getName() + " punched " + block));
+		hopper.place(place);
+		platform.fire(new BlockDamageEvent(player, place, BlockFace.UP, steve.hand, false));
+		// A normal hopper in the same spot is just a normal block.
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.HOPPER);
+		platform.fire(new BlockDamageEvent(player, normal, BlockFace.UP, steve.hand, false));
+		assertEquals(List.of("Steve punched 1 64 1"), heard);
+	}
+
+	/** A special note block can do its own thing when it plays. */
+	@Test
+	void itCanReactWhenANoteBlockPlays() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_note", item(Material.NOTE_BLOCK)));
+		hopper.onNote((block, event) -> heard.add(block + " " + event.getInstrument()));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.NOTE_BLOCK);
+		for (Block block : List.of(place, normal)) platform.fire(new NotePlayEvent(block, Instrument.PIANO, new Note(5)));
+		assertEquals(List.of("1 64 1 PIANO"), heard);
+	}
+
+	/** A special dispenser can do its own thing when it fires. */
+	@Test
+	void aDispenserCanDoSomethingOfItsOwn() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_dispenser", item(Material.DISPENSER)));
+		hopper.onDispense((block, event) -> {
+			heard.add("fired from " + block);
+			event.setCancelled(true);
+		});
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.DISPENSER);
+		for (Block block : List.of(place, normal)) {
+			BlockDispenseEvent event = new BlockDispenseEvent(block, item(Material.ARROW), new Vector(0, 0, 0));
+			platform.fire(event);
+			assertEquals(block == place, event.isCancelled());
+		}
+		assertEquals(List.of("fired from 1 64 1"), heard);
+	}
+
+	/** A special block can react when someone uses bone meal on it. */
+	@Test
+	void itCanReactToBoneMeal() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_soil", item(Material.FARMLAND)));
+		hopper.onFertilize((player, block) -> heard.add(player.getName() + " fed " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.FARMLAND);
+		for (Block block : List.of(place, normal)) platform.fire(new BlockFertilizeEvent(block, steve.player(), new ArrayList<>()));
+		assertEquals(List.of("Steve fed 1 64 1"), heard);
+	}
+
+	/** A special block can react when a player shears it. */
+	@Test
+	void itCanReactWhenSheared() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_pumpkin", item(Material.PUMPKIN)));
+		hopper.onShear((player, block) -> heard.add(player.getName() + " sheared " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.PUMPKIN);
+		for (Block block : List.of(place, normal))
+			platform.fire(new PlayerShearBlockEvent(steve.player(), block, item(Material.SHEARS), EquipmentSlot.HAND, new ArrayList<>()));
+		assertEquals(List.of("Steve sheared 1 64 1"), heard);
+	}
+
+	/** A special block can react when it finishes cooking something, like a furnace or a campfire. */
+	@Test
+	void itCanReactWhenItFinishesCooking() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_furnace", item(Material.FURNACE)));
+		hopper.onCook((block, event) -> heard.add(block + " cooked " + event.getResult().getType()));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.FURNACE);
+		for (Block block : List.of(place, normal))
+			platform.fire(new BlockCookEvent(block, item(Material.RAW_IRON), item(Material.IRON_INGOT), null));
+		assertEquals(List.of("1 64 1 cooked IRON_INGOT"), heard);
+	}
+
+	/** A special block can react when a bell is rung. */
+	@Test
+	void itCanReactWhenABellRings() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_bell", item(Material.BELL)));
+		hopper.onRing(block -> heard.add("ding from " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.BELL);
+		for (Block block : List.of(place, normal)) platform.fire(new BellRingEvent(block, BlockFace.UP, steve.player()));
+		assertEquals(List.of("ding from 1 64 1"), heard);
+	}
+
+	/** A special block can react when a player writes on a sign. */
+	@Test
+	void itCanReactWhenSomeoneWritesOnIt() throws Throwable {
+		start(script -> hopper = script.customBlock("warp_sign", item(Material.OAK_SIGN)));
+		hopper.onSign((player, block, event) -> heard.add(player.getName() + " wrote " + event.line(0)));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.OAK_SIGN);
+		List<Component> lines = List.of(Component.text("spawn"), Component.empty(), Component.empty(), Component.empty());
+		for (Block block : List.of(place, normal)) platform.fire(new SignChangeEvent(block, steve.player(), lines, Side.FRONT));
+		assertEquals(List.of("Steve wrote " + Component.text("spawn")), heard);
+	}
+
+	/** A special block can react when a brewing stand finishes brewing. */
+	@Test
+	void itCanReactWhenItFinishesBrewing() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_stand", item(Material.BREWING_STAND)));
+		hopper.onBrew(block -> heard.add("brewed at " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.BREWING_STAND);
+		for (Block block : List.of(place, normal)) platform.fire(new BrewEvent(block, null, new ArrayList<>(), 20));
+		assertEquals(List.of("brewed at 1 64 1"), heard);
+	}
+
+	/** A special block can react when its moisture changes, like farmland drying out or getting wet. */
+	@Test
+	void itCanReactWhenItsMoistureChanges() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_farm", item(Material.FARMLAND)));
+		hopper.onMoisture(block -> heard.add("moisture changed at " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.FARMLAND);
+		for (Block block : List.of(place, normal)) platform.fire(new MoistureChangeEvent(block, FakeBlocks.state(block, Material.FARMLAND)));
+		assertEquals(List.of("moisture changed at 1 64 1"), heard);
+	}
+
+	/** A special block can react when a cauldron fills or empties. */
+	@Test
+	void itCanReactWhenACauldronChanges() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_cauldron", item(Material.CAULDRON)));
+		hopper.onCauldron(block -> heard.add("cauldron changed at " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.CAULDRON);
+		for (Block block : List.of(place, normal)) platform.fire(new CauldronLevelChangeEvent(block, null,
+				CauldronLevelChangeEvent.ChangeReason.BUCKET_FILL, FakeBlocks.state(block, Material.WATER_CAULDRON)));
+		assertEquals(List.of("cauldron changed at 1 64 1"), heard);
+	}
+
+	/** A special block can react when a player puts a plant in a flower pot or takes one out. */
+	@Test
+	void itCanReactWhenAFlowerPotIsUsed() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_pot", item(Material.FLOWER_POT)));
+		hopper.onPot((player, block) -> heard.add(player.getName() + " used " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.FLOWER_POT);
+		for (Block block : List.of(place, normal))
+			platform.fire(new PlayerFlowerPotManipulateEvent(steve.player(), block, item(Material.POPPY), true));
+		assertEquals(List.of("Steve used 1 64 1"), heard);
+	}
+
+	/** A special block can react when a sculk catalyst blooms. */
+	@Test
+	void itCanReactWhenSculkBlooms() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_sculk", item(Material.SCULK_CATALYST)));
+		hopper.onBloom(block -> heard.add("bloom at " + block));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.SCULK_CATALYST);
+		for (Block block : List.of(place, normal)) platform.fire(new SculkBloomEvent(block, 5));
+		assertEquals(List.of("bloom at 1 64 1"), heard);
 	}
 
 	@Test
@@ -431,6 +691,51 @@ class SpecialBlockTest extends RunningScriptTest {
 		}
 	}
 
+	/** Else it would turn into a wet sponge, which is another block. */
+	@Test
+	void aSpecialSpongeStaysDry() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_sponge", item(Material.SPONGE)));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.SPONGE);
+		for (Block block : List.of(place, normal)) {
+			SpongeAbsorbEvent event = new SpongeAbsorbEvent(block, List.of());
+			platform.fire(event);
+			assertEquals(block == place, event.isCancelled());
+		}
+		assertTrue(hopper.is(place));
+	}
+
+	/** Otherwise a flammable one would burn away like normal planks, and be forgotten. */
+	@Test
+	void fireDoesNotBurnItAway() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_planks", item(Material.OAK_PLANKS)));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.OAK_PLANKS);
+		for (Block block : List.of(place, normal)) {
+			BlockBurnEvent event = new BlockBurnEvent(block, normal);
+			platform.fire(event);
+			assertEquals(block == place, event.isCancelled());
+		}
+		assertTrue(hopper.is(place));
+	}
+
+	/** Else a special one in a tree would rot away when no log is near, and be forgotten. */
+	@Test
+	void leavesDoNotDecay() throws Throwable {
+		start(script -> hopper = script.customBlock("magic_leaves", item(Material.OAK_LEAVES)));
+		hopper.place(place);
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.OAK_LEAVES);
+		for (Block block : List.of(place, normal)) {
+			LeavesDecayEvent event = new LeavesDecayEvent(block);
+			platform.fire(event);
+			assertEquals(block == place, event.isCancelled());
+		}
+		assertTrue(hopper.is(place));
+	}
+
 	/** It's another type of block then. */
 	@Test
 	void aCauldronIsStillTheSameWithWaterInIt() throws Throwable {
@@ -591,6 +896,47 @@ class SpecialBlockTest extends RunningScriptTest {
 		place.setType(Material.AIR);
 		platform.tick(20);
 		assertEquals(2, heard.size());
+	}
+
+	/** A normal block can be TNT that does its own thing when it's about to go off. The block is still there then. */
+	@Test
+	void specialTntReactsWhenItIsPrimed() throws Throwable {
+		start(script -> hopper = script.customBlock("mega_tnt", item(Material.TNT)));
+		hopper.onPrime((block, event) -> {
+			heard.add(event.getCause() + " at " + block);
+			if (event.getCause() == TNTPrimeEvent.PrimeCause.PLAYER) event.setCancelled(true);
+		});
+		hopper.place(place);
+
+		// Redstone lights it, and the script lets it go off.
+		TNTPrimeEvent redstone = new TNTPrimeEvent(place, TNTPrimeEvent.PrimeCause.REDSTONE, null, world.block(1, 64, 0));
+		platform.fire(redstone);
+		assertFalse(redstone.isCancelled());
+
+		// A player lights it, and the script stops that, so the block stays.
+		TNTPrimeEvent byPlayer = new TNTPrimeEvent(place, TNTPrimeEvent.PrimeCause.PLAYER, player, null);
+		platform.fire(byPlayer);
+		assertTrue(byPlayer.isCancelled());
+		assertTrue(hopper.is(place));
+
+		// A normal TNT next to it does what it always does.
+		Block normal = world.block(2, 64, 1);
+		normal.setType(Material.TNT);
+		TNTPrimeEvent other = new TNTPrimeEvent(normal, TNTPrimeEvent.PrimeCause.FIRE, null, null);
+		platform.fire(other);
+		assertFalse(other.isCancelled());
+		assertEquals(List.of("REDSTONE at 1 64 1", "PLAYER at 1 64 1"), heard);
+	}
+
+	/** Only TNT gets primed, so the method says so for everything else. */
+	@Test
+	void onlyTntCanBePrimed() throws Throwable {
+		start(script -> {
+			assertEquals("The block 'boom' isn't TNT, so nothing primes it. Only customBlock(\"boom\", item(Material.TNT, ...)) can have onPrime.",
+					error(() -> script.customBlock("boom", item(Material.CHEST)).onPrime(block -> {})));
+			assertEquals("The block 'ruby2' isn't TNT, so nothing primes it. Only customBlock(\"ruby2\", item(Material.TNT, ...)) can have onPrime.",
+					error(() -> script.customBlock("ruby2", "ruby.png").onPrime(block -> {})));
+		});
 	}
 
 	/** Only the ones with a 3D model are chairs. */
